@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +15,14 @@ import (
 
 func quietLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// logLines receives each log line written to it.
+type logLines chan string
+
+func (l logLines) Write(line []byte) (int, error) {
+	l <- string(line)
+	return len(line), nil
 }
 
 func TestWorkerDeliversTriggersAndReconnects(t *testing.T) {
@@ -63,24 +72,26 @@ func TestWorkerDeliversTriggersAndReconnects(t *testing.T) {
 	}
 }
 
-func TestWorkerReportsRejectedTokenOnce(t *testing.T) {
+func TestWorkerLogsARejectedTokenAsAnError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "Invalid token", http.StatusUnauthorized)
 	}))
 	defer server.Close()
 
-	rejected := make(chan string, 2)
+	logged := make(logLines, 8)
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &Worker{Name: "test", URL: server.URL, Token: "tok", Log: quietLogger(),
-		Handle:   func(context.Context, Trigger) {},
-		Rejected: func(name string, _ error) { rejected <- name }}
+	w := &Worker{Name: "test", URL: server.URL, Token: "tok", Log: slog.New(slog.NewTextHandler(logged, nil)),
+		Handle: func(context.Context, Trigger) {}}
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()
 
 	select {
-	case <-rejected:
+	case line := <-logged:
+		if !strings.Contains(line, "level=ERROR") || !strings.Contains(line, "analysis=test") {
+			t.Fatalf("logged %q; want an error that names the analysis", line)
+		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("rejection not reported")
+		t.Fatal("rejection not logged")
 	}
 	cancel() // The worker waits rejectedBackoff before retrying; cancelling must stop it at once
 	select {

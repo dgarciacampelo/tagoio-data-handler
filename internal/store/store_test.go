@@ -187,7 +187,7 @@ func TestBackupFlags(t *testing.T) {
 	if err := s.Snapshot(ctx, dest); err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
-	// A change made while the backup uploads must stay pending after it succeeds.
+	// A change made while the backup is written must stay pending after it succeeds.
 	if err := s.UpsertDevice(ctx, Device{261002, "dev-b", "tok-b"}); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestBackupFlags(t *testing.T) {
 		t.Fatalf("FinishBackup: %v", err)
 	}
 	if n, _ := s.PendingBackupRows(ctx); n != 1 {
-		t.Fatalf("pending rows after upload = %d; want 1 (the row changed during the upload)", n)
+		t.Fatalf("pending rows after the backup = %d; want 1 (the row changed while it was written)", n)
 	}
 
 	snapshot, err := Open(ctx, dest)

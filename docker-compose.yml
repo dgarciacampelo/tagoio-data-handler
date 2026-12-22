@@ -14,7 +14,7 @@ services:
       - .env
     environment:
       DB_PATH: /data/database.sqlite3
-      # Local tests and staging: DRY_RUN=true logs the events, TagoIO writes and Telegram messages instead of sending them
+      # Local tests and staging: DRY_RUN=true logs the events and TagoIO writes instead of sending them
       DRY_RUN: ${DRY_RUN:-false}
     ports:
       - "127.0.0.1:${API_PORT}:${API_PORT}"

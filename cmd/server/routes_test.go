@@ -72,7 +72,7 @@ var (
 		{"GET", "/api/payter-terminals"},
 		{"POST", "/api/provision-cpo"},
 		{"POST", "/v1/trigger-task/pool-variable-cleanup"},
-		{"POST", "/v1/trigger-task/backup-to-telegram"},
+		{"POST", "/v1/trigger-task/backup"},
 		{"DELETE", "/v1/trigger-task/single-variable/261001/state"},
 		{"GET", "/api/tagoio/devices"},
 		{"GET", "/api/tagoio/pools/261001"},
@@ -271,7 +271,7 @@ func TestLegacyGetTriggerTasksNoLongerRun(t *testing.T) {
 	h := testRoutes(t)
 	// The legacy service took GET for the trigger tasks; the Go one only POST, so a cron or script still using GET
 	// must be changed. The GET falls through to the fallback route: 404, not 405.
-	for _, path := range []string{"/v1/trigger-task/backup-to-telegram", "/v1/trigger-task/pool-variable-cleanup"} {
+	for _, path := range []string{"/v1/trigger-task/backup", "/v1/trigger-task/pool-variable-cleanup"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.SetBasicAuth("svc", "svc-secret")
 		if rec := serve(h, r); rec.Code != http.StatusNotFound {

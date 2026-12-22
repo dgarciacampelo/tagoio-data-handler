@@ -19,9 +19,9 @@ func (a *App) CleanupAllPools(w http.ResponseWriter, _ *http.Request) {
 	a.startJob(w, "pool-variable-cleanup", a.Maintenance.CleanupAllPools)
 }
 
-// BackupNow starts a database backup to Telegram (POST /v1/trigger-task/backup-to-telegram).
+// BackupNow starts a database backup (POST /v1/trigger-task/backup).
 func (a *App) BackupNow(w http.ResponseWriter, _ *http.Request) {
-	a.startJob(w, "backup-to-telegram", func(ctx context.Context) { a.Maintenance.Backup(ctx, true) })
+	a.startJob(w, "backup", func(ctx context.Context) { a.Maintenance.Backup(ctx, true) })
 }
 
 // DeletePoolVariable deletes every record of a variable of a pool

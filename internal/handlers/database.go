@@ -16,7 +16,7 @@ import (
 	"github.com/dgarciacampelo/tagoio-handler/internal/dto"
 )
 
-// snapshotPrefix starts the names of the downloaded copies; the backups sent to Telegram use their own.
+// snapshotPrefix starts the names of the downloaded copies; the backups use their own.
 const snapshotPrefix = "tagoio_data_handler_snapshot_"
 
 // DatabaseSnapshotAPI downloads a consistent copy of the database, zipped (GET /api/admin/database/snapshot). The

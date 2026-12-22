@@ -1,0 +1,4 @@
+# /etc/offsite-backup/send.conf on the server that has the backups: name|folder|file pattern, one set per line.
+# A file must get its final name once it is complete, and never change afterwards.
+handler|/path/to/tagoio-data-handler/database_files|tagoio_data_handler_backup_*.zip
+#postgres|/path/to/database/backups/daily|postgres-2*.sql.gz
