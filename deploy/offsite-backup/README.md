@@ -20,6 +20,7 @@ It needs bash, GNU tar and find on both servers, and OpenSSH, `unzip`, `gzip` an
 
    ```bash
    useradd -r -m -d /var/lib/offsite-backup -s /usr/sbin/nologin offsite-backup
+   chmod 755 /var/lib/offsite-backup   # node_exporter reads the metrics; the key and the copies are in 700 folders
    cd /var/lib/offsite-backup
    sudo -u offsite-backup mkdir -p -m 700 .ssh copies
    sudo -u offsite-backup mkdir -p metrics
