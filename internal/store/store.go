@@ -262,12 +262,12 @@ var backupTables = []string{"tagoio_device", "station_config", "charging_session
 
 // Modification flag values of the backup tables.
 const (
-	notModified    = 0 // Included in the last uploaded backup
-	modified       = 1 // Changed since the last backup (every write sets it)
-	inBackupUpload = 2 // Captured by the backup being uploaded
+	notModified = 0 // Included in the last backup
+	modified    = 1 // Changed since the last backup (every write sets it)
+	inBackup    = 2 // Captured by the backup being written
 )
 
-// PendingBackupRows counts the rows changed since the last uploaded backup.
+// PendingBackupRows counts the rows changed since the last backup.
 func (s *Store) PendingBackupRows(ctx context.Context) (int, error) {
 	total := 0
 	for _, table := range backupTables {
@@ -282,25 +282,25 @@ func (s *Store) PendingBackupRows(ctx context.Context) (int, error) {
 }
 
 // Snapshot marks the changed rows as captured and writes a consistent copy of the database to dest (which must
-// not exist). After the upload, call FinishBackup with whether it succeeded: rows changed in the meantime keep
+// not exist). Once the backup is written, call FinishBackup with whether it succeeded: rows changed in the meantime keep
 // their modified flag either way, so they go into the next backup.
 func (s *Store) Snapshot(ctx context.Context, dest string) error {
-	if err := s.setModifiedFlags(ctx, modified, inBackupUpload); err != nil {
+	if err := s.setModifiedFlags(ctx, modified, inBackup); err != nil {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
-		_ = s.setModifiedFlags(ctx, inBackupUpload, modified)
+		_ = s.setModifiedFlags(ctx, inBackup, modified)
 		return fmt.Errorf("store: writing snapshot: %w", err)
 	}
 	return nil
 }
 
-// FinishBackup clears the captured rows after a successful upload, or marks them modified again after a failure.
-func (s *Store) FinishBackup(ctx context.Context, uploaded bool) error {
-	if uploaded {
-		return s.setModifiedFlags(ctx, inBackupUpload, notModified)
+// FinishBackup clears the captured rows after a successful backup, or marks them modified again after a failure.
+func (s *Store) FinishBackup(ctx context.Context, written bool) error {
+	if written {
+		return s.setModifiedFlags(ctx, inBackup, notModified)
 	}
-	return s.setModifiedFlags(ctx, inBackupUpload, modified)
+	return s.setModifiedFlags(ctx, inBackup, modified)
 }
 
 func (s *Store) setModifiedFlags(ctx context.Context, from, to int) error {

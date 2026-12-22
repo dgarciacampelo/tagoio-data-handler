@@ -1,0 +1,9 @@
+# /etc/offsite-backup/pull.conf on the collecting server (read by bash).
+SOURCE=root@backups.example.com                  # The server that has the backups
+#SSH_PORT=22                                     # Optional
+SSH_KEY=/var/lib/offsite-backup/.ssh/id_ed25519  # A key of its own, limited to send-backups.sh on SOURCE
+SETS="handler"                                   # Sets of SOURCE's send.conf, separated by spaces
+DEST=/var/lib/offsite-backup/copies              # One folder per set
+KEEP_DAYS=90                                     # Copies older than this are deleted (longer than SOURCE keeps them)...
+KEEP_MIN=10                                      # ...except the newest ones of each set
+METRICS_FILE=/var/lib/offsite-backup/metrics/offsite-backup.prom   # Optional: node_exporter's textfile folder

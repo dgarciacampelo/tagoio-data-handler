@@ -37,14 +37,10 @@ import (
 	"github.com/dgarciacampelo/tagoio-handler/internal/store"
 	"github.com/dgarciacampelo/tagoio-handler/internal/tagoio"
 	"github.com/dgarciacampelo/tagoio-handler/internal/tagoio/realtime"
-	"github.com/dgarciacampelo/tagoio-handler/internal/telegram"
 	"github.com/dgarciacampelo/tagoio-handler/internal/webui"
 )
 
-const (
-	serviceName     = "TagoIO data handler"
-	shutdownTimeout = 15 * time.Second
-)
+const shutdownTimeout = 15 * time.Second
 
 type application struct {
 	handlers *handlers.App
@@ -94,7 +90,7 @@ func run(logger *slog.Logger) error {
 	logger.Info("Service build", "git_commit", os.Getenv("GIT_COMMIT"), "build_time", os.Getenv("BUILD_TIME"),
 		"env", cfg.AppEnv, "dry_run", cfg.DryRun)
 	if cfg.DryRun {
-		logger.Warn("DRY RUN: events are logged instead of delivered; TagoIO writes and Telegram messages are not sent")
+		logger.Warn("DRY RUN: events are logged instead of delivered; TagoIO writes are not sent")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -109,7 +105,6 @@ func run(logger *slog.Logger) error {
 	defer db.Close()
 
 	tago := tagoio.NewClient(cfg.TagoAPIURL, cfg.TagoAccountToken, cfg.DryRun, logger)
-	notifier := telegram.New(cfg.TelegramBotToken, cfg.TelegramNoticesChatID, cfg.TelegramBackupsChatID, serviceName, cfg.DryRun, logger)
 	broker := events.NewBroker(logger, cfg.DryRun)
 	registry := devices.NewRegistry(db, tago, cfg.TagoDevicePrefix, logger)
 
@@ -123,7 +118,7 @@ func run(logger *slog.Logger) error {
 	poolConfigs := pools.NewCache(buckets, logger)
 	analyses := analysis.New(registry, buckets, poolConfigs, broker, logger, cfg.DryRun)
 	provisioner := provisioning.New(tago, registry, db, buckets, logger, cfg.Location)
-	upkeep := maintenance.New(db, tago, registry, buckets, notifier, logger, cfg.Location, cfg.DatabasePath, cfg.BackupsToKeep)
+	upkeep := maintenance.New(db, tago, registry, buckets, logger, cfg.Location, cfg.DatabasePath, cfg.BackupsToKeep)
 
 	ui, err := newRenderer(cfg)
 	if err != nil {
@@ -162,13 +157,6 @@ func run(logger *slog.Logger) error {
 	for analysisName, token := range cfg.AnalysisTokens {
 		worker := &realtime.Worker{
 			Name: string(analysisName), URL: cfg.TagoSSEURL, Token: token, Handle: analyses.Handler(analysisName), Log: logger,
-			Rejected: func(name string, err error) {
-				notifyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				if err := notifier.Notify(notifyCtx, "TagoIO rejected the token of analysis "+name+"."); err != nil {
-					logger.Error("Telegram notice failed", "error", err)
-				}
-			},
 		}
 		startWorker(worker.Run)
 	}

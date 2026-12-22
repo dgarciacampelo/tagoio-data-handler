@@ -57,12 +57,11 @@ const queueSize = 64
 
 // Worker keeps the realtime connection of one analysis open.
 type Worker struct {
-	Name     string                       // Analysis name, for the logs
-	URL      string                       // SSE endpoint, e.g. https://sse.tago.io/events
-	Token    string                       // Analysis token
-	Handle   Handler                      // Trigger handler
-	Log      *slog.Logger                 // Logger
-	Rejected func(name string, err error) // Called once when TagoIO rejects the token, until a connection succeeds again
+	Name   string       // Analysis name, for the logs
+	URL    string       // SSE endpoint, e.g. https://sse.tago.io/events
+	Token  string       // Analysis token
+	Handle Handler      // Trigger handler
+	Log    *slog.Logger // Logger
 
 	client *http.Client
 	queue  chan Trigger
@@ -83,7 +82,6 @@ func (w *Worker) Run(ctx context.Context) {
 	go w.consume(ctx, log)
 
 	backoff := baseBackoff
-	rejectedReported := false
 	for ctx.Err() == nil {
 		connected, err := w.stream(ctx, log)
 		if ctx.Err() != nil {
@@ -94,16 +92,12 @@ func (w *Worker) Run(ctx context.Context) {
 		var rejected *rejectedError
 		switch {
 		case errors.As(err, &rejected):
+			// Logged on every retry, so the monitoring of the logs keeps its notice open until the token works again
 			log.Error("TagoIO realtime: analysis token rejected", "status", rejected.status)
-			if !rejectedReported && w.Rejected != nil {
-				w.Rejected(w.Name, err)
-			}
-			rejectedReported = true
 			delay = rejectedBackoff
 		case connected:
 			// The stream was up and then dropped: start the backoff again.
 			log.Warn("TagoIO realtime: connection closed, reconnecting", "error", err)
-			rejectedReported = false
 			backoff = baseBackoff
 			delay = baseBackoff
 		default:

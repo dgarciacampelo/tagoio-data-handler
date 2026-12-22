@@ -47,7 +47,7 @@ func TestLoadDotEnv(t *testing.T) {
 }
 
 func TestLoadReportsEveryMissingVariable(t *testing.T) {
-	for _, key := range []string{"API_PORT", "SHORT_LINK_URL", "TAGO_ACCOUNT_TOKEN", "TELEGRAM_BOT_TOKEN"} {
+	for _, key := range []string{"API_PORT", "SHORT_LINK_URL", "TAGO_ACCOUNT_TOKEN"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("APP_ENV", "production")
@@ -55,7 +55,7 @@ func TestLoadReportsEveryMissingVariable(t *testing.T) {
 	if err == nil {
 		t.Fatal("Load succeeded without configuration")
 	}
-	for _, key := range []string{"API_PORT", "SHORT_LINK_URL", "TAGO_ACCOUNT_TOKEN", "TELEGRAM_BOT_TOKEN"} {
+	for _, key := range []string{"API_PORT", "SHORT_LINK_URL", "TAGO_ACCOUNT_TOKEN"} {
 		if !strings.Contains(err.Error(), key) {
 			t.Errorf("error does not mention %s: %v", key, err)
 		}

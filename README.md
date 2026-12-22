@@ -13,7 +13,8 @@ Go with Svelte 5 pages.
   instructions, terms), and the admin pages: eMSP dashboard with the QR posters, the session audits with their
   XLSX export, and the Payter terminals (sent to the Payter CSMS as `manage_payter_terminal` events).
 - **Housekeeping.** Keeps the TagoIO buckets below their record limit, purges old telemetry and backs the database
-  up to Telegram. A daily job whose time a restart skipped runs once at startup, up to 10 minutes late.
+  up, for another server to collect. A daily job whose time a restart skipped runs once at startup, up to 10 minutes
+  late.
 
 ## Layout
 
@@ -33,13 +34,13 @@ internal/
   inspect                Read-only TagoIO inspection: devices, run users, per-pool consistency report
   maintenance, scheduler Bucket data checks, telemetry purge, backups; daily jobs in Europe/Madrid
   store                  SQLite (pure Go driver) with versioned migrations
-  telegram               Notices and backups
   export                 Session audit workbook (XLSX)
   series                 Power and energy series of a session, for the chart of its email
   handlers               HTTP handlers (machine API, station page, admin pages and APIs)
   dto                    JSON contract of the pages -> frontend/src/lib/contract.gen.ts (tygo)
   webui                  Page shell and Vite assets (embedded with the "embedui" build tag)
 frontend/                Svelte 5 pages (Vite, Tailwind CSS 4, Paraglide JS), one per src/pages/<page>
+deploy/offsite-backup/   Scripts with which another server collects the backups
 ```
 
 ## Contracts with other services
@@ -53,7 +54,7 @@ frontend/                Svelte 5 pages (Vite, Tailwind CSS 4, Paraglide JS), on
 | `GET /api/sessions/{pool_code}/{station_name}/{connector_id}/{transaction_id}/series` | neos-ocpp | Power and energy of a finished session, for the chart of its email: at most 96 steps over the 24 h before it last delivered energy, from the stored meter values. Optional `started_at`, and `stopped_at` with `energy` (Wh), add the readings the telemetry doesn't hold yet. 404 when there is nothing to chart. |
 | `GET /api/payter-terminals` | neos-ocpp | Every Payter terminal, active or not: the Payter CSMS applies the list at startup, since the events sent while it was down are lost. |
 | `POST /api/provision-cpo` | neos-notification-mgmt | CPO sign-up form (snake_case or the Google Form titles). The pool device goes first (it reserves the code); then the email gets a new user, or its existing user gets the pool's `group_id` tag (`user_existed`, `user_linked`, no `generated_password`). Each step's failure is in `device_error` / `user_error`; the pool is ready when `device_created` and `user_created` or `user_linked`. |
-| `POST /v1/trigger-task/pool-variable-cleanup`, `POST /v1/trigger-task/backup-to-telegram`, `DELETE /v1/trigger-task/single-variable/{pool_code}/{variable}` | Operators (curl) | Background jobs answer 202. |
+| `POST /v1/trigger-task/pool-variable-cleanup`, `POST /v1/trigger-task/backup`, `DELETE /v1/trigger-task/single-variable/{pool_code}/{variable}` | Operators (curl) | Background jobs answer 202. |
 | `GET /api/tagoio/devices`, `GET /api/tagoio/pools/{pool_code}`, `GET /api/tagoio/users?email=&group_id=` | Operators (`server tagoio`) | Read-only TagoIO inspection, see [TagoIO account](#tagoio-account). Also under `/api/admin/tagoio/…` for the admin session. |
 
 This service also calls the CSMS: the payments page of the eMSP dashboard (`/emsp-dashboard/payments`, API
@@ -81,7 +82,7 @@ APP_ENV=development API_PORT=8090 DRY_RUN=true go run ./cmd/server   # Browse ht
 ```
 
 In development the server reads `.env` and loads the page scripts from Vite (hot reload). `DRY_RUN=true` logs the
-events, the TagoIO writes and the Telegram messages instead of sending them; keep it on whenever the `.env` holds
+events and the TagoIO writes instead of sending them; keep it on whenever the `.env` holds
 production tokens.
 
 Checks:
@@ -146,6 +147,35 @@ neos-ocpp reconnects to `/api/stream` by itself. After a deploy, `docker logs -f
 `TagoIO realtime: analysis connected` for the 8 analyses, then `Analysis: trigger received` for each dashboard action.
 The MQTT meters (about every 90 s each) are only counted: an `Events: summary` line per pool at the top of every
 hour, a warning when events were dropped or a meter sent none. Events published while no CSMS is connected (the seconds of a deploy) are kept for 30 s and replayed when it reconnects (`Events: published late`); `Events: no subscriber connected in time, event dropped` means one was lost.
+
+## Backups
+
+Every day at 21:15 (Europe/Madrid), if a device, a station or a session changed, and on the first day of each month in
+any case, the service writes `tagoio_data_handler_backup_<date>.zip` next to the database and keeps the newest
+`BACKUPS_TO_KEEP`. `POST /v1/trigger-task/backup` writes one at once. An archive gets its name when it is complete.
+
+They are on the same disk as the database, so another server has to collect them: `deploy/offsite-backup` has the
+scripts and how to install them. An archive holds the whole database, the TagoIO device tokens included.
+
+To restore one, from the repository folder on the server:
+
+```bash
+unzip -d /tmp/restore tagoio_data_handler_backup_<date>.zip
+docker compose stop
+mkdir database_files/replaced && mv database_files/database.sqlite3* database_files/replaced/   # With its -wal and -shm
+mv /tmp/restore/*.sqlite3 database_files/database.sqlite3
+docker compose up -d
+```
+
+The sessions finished after the backup are then missing from this database, not from TagoIO nor from the CSMS.
+
+### Notices
+
+The service sends no notices of its own: it logs an error, for the monitoring of the logs to act on. Two need someone:
+
+- `TagoIO realtime: analysis token rejected`, every 5 minutes until the token works again.
+- `Maintenance: bucket close to the TagoIO record limit`, once per pool in each check (8:00 and 20:00). It is a single
+  line, so a rule that waits for repeated errors misses it.
 
 ## Production data
 
@@ -234,6 +264,6 @@ Still open:
 - Capture each dashboard action once and replace the positional fields in `internal/analysis/handlers.go` with the
   variable names (only the OCPP request names and the captured `change_availability` and meter values are confirmed).
 - Delete the unused `pay_start_transaction` / `pay_stop_transaction` analyses in TagoIO. The `.env` variables
-  `API_VERSION`, `PAYMENTS_GW_DEVICE_TOKEN`, `TAGO_DATA_AMOUNT_*`, `TAGOIO_HANDLER_URL` and `TEST_*` are no longer
-  read and can go.
+  `API_VERSION`, `PAYMENTS_GW_DEVICE_TOKEN`, `TAGO_DATA_AMOUNT_*`, `TAGOIO_HANDLER_URL`, `TELEGRAM_*` and `TEST_*` are
+  no longer read and can go.
 - On the server, delete the image of the Python service (`docker image rm tagoio-data-handler`).

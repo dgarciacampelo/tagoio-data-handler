@@ -84,10 +84,6 @@ type Config struct {
 	TagoRunURL       string              // TagoIO Run of the dashboards (TAGO_RUN_URL), whose users open the management panel
 	AnalysisTokens   map[Analysis]string // Analysis tokens, one realtime connection each
 
-	TelegramBotToken      string
-	TelegramNoticesChatID int64
-	TelegramBackupsChatID int64
-
 	ViteDevURL string // Vite dev server origin, used in development only
 	UIDistDir  string // Vite build output, used in production when the binary has no embedded assets
 
@@ -136,10 +132,6 @@ func Load() (*Config, error) {
 		TagoRunURL:       cmp.Or(os.Getenv("TAGO_RUN_URL"), "neos.tago.run"),
 		AnalysisTokens:   make(map[Analysis]string, len(analysisTokenVars)),
 
-		TelegramBotToken:      r.required("TELEGRAM_BOT_TOKEN"),
-		TelegramNoticesChatID: r.requiredInt64("TELEGRAM_NOTICES_CHAT_ID"),
-		TelegramBackupsChatID: r.requiredInt64("TELEGRAM_BACKUPS_CHAT_ID"),
-
 		ViteDevURL: cmp.Or(os.Getenv("VITE_DEV_URL"), "http://localhost:5173"),
 		UIDistDir:  cmp.Or(os.Getenv("UI_DIST_DIR"), "./internal/webui/dist"),
 	}
@@ -185,18 +177,6 @@ func (r *reader) requiredInt(name string) int {
 		return 0
 	}
 	n, err := strconv.Atoi(value)
-	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s (%q) is not a valid integer", name, value))
-	}
-	return n
-}
-
-func (r *reader) requiredInt64(name string) int64 {
-	value := r.required(name)
-	if value == "" {
-		return 0
-	}
-	n, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		r.errs = append(r.errs, fmt.Errorf("%s (%q) is not a valid integer", name, value))
 	}

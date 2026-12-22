@@ -26,7 +26,7 @@ func (app *application) routes() http.Handler {
 	mux.Handle("GET /api/payter-terminals", service(h.PayterTerminalsAPI))
 	mux.Handle("POST /api/provision-cpo", service(h.ProvisionCPO))
 	mux.Handle("POST /v1/trigger-task/pool-variable-cleanup", service(h.CleanupAllPools))
-	mux.Handle("POST /v1/trigger-task/backup-to-telegram", service(h.BackupNow))
+	mux.Handle("POST /v1/trigger-task/backup", service(h.BackupNow))
 	mux.Handle("DELETE /v1/trigger-task/single-variable/{pool_code}/{variable}", service(h.DeletePoolVariable))
 	// endregion
 

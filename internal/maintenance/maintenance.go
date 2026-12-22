@@ -1,5 +1,5 @@
 // Package maintenance holds the housekeeping jobs: keeping the TagoIO buckets below their record limit, purging
-// the old session telemetry, and backing up the database to Telegram.
+// the old session telemetry, and backing up the database.
 package maintenance
 
 import (
@@ -25,7 +25,7 @@ import (
 // Bucket data thresholds (records per TagoIO device; TagoIO refuses inserts past 50 000).
 const (
 	cleanupThreshold  = 25_000 // Above it, the routine variables with many records are trimmed
-	warningThreshold  = 40_000 // Above it, Telegram is warned and the routine variables are emptied
+	warningThreshold  = 40_000 // Above it, an error is logged and the routine variables are emptied
 	variableThreshold = 250    // Records of one variable that make it worth trimming
 	variablePageSize  = 10_000 // Records per page when counting the variables of a bucket
 	routineRetention  = 2      // Weeks kept when trimming below the warning threshold
@@ -35,19 +35,12 @@ const (
 // routinePrefixes are the variables the service writes all the time and can trim safely.
 var routinePrefixes = []string{"active_cs_data", "state", "cost_", "energy_", "time_"}
 
-// Notifier sends notices and backups.
-type Notifier interface {
-	Notify(ctx context.Context, message string) error
-	SendBackup(ctx context.Context, path, caption string) error
-}
-
 // Service runs the maintenance jobs.
 type Service struct {
 	store         *store.Store
 	tago          *tagoio.Client
 	devices       *devices.Registry
 	bucket        *bucket.Service
-	notifier      Notifier
 	log           *slog.Logger
 	location      *time.Location
 	backupDir     string
@@ -58,10 +51,10 @@ type Service struct {
 }
 
 // New creates the maintenance service. Backups are written next to the database file.
-func New(s *store.Store, tago *tagoio.Client, registry *devices.Registry, b *bucket.Service, notifier Notifier,
+func New(s *store.Store, tago *tagoio.Client, registry *devices.Registry, b *bucket.Service,
 	log *slog.Logger, location *time.Location, databasePath string, backupsToKeep int) *Service {
 	return &Service{
-		store: s, tago: tago, devices: registry, bucket: b, notifier: notifier, log: log, location: location,
+		store: s, tago: tago, devices: registry, bucket: b, log: log, location: location,
 		backupDir: filepath.Dir(databasePath), backupsToKeep: backupsToKeep, pause: sleep,
 	}
 }
@@ -78,14 +71,14 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 // region Bucket data
 
-// CheckDataAmount measures the records of every pool's bucket, warns on Telegram when one is close to the limit,
-// and trims the routine variables of the buckets above the cleanup threshold.
+// CheckDataAmount measures the records of every pool's bucket, logs an error for each one close to the limit (the
+// monitoring of the logs turns it into a notice), and trims the routine variables of the buckets above the cleanup
+// threshold.
 func (s *Service) CheckDataAmount(ctx context.Context) {
 	registered := s.devices.Devices()
 	slices.SortFunc(registered, func(a, b devices.Device) int { return a.PoolCode - b.PoolCode })
 
 	amounts := map[int]int{}
-	nearLimit := false
 	for _, d := range registered {
 		if !s.pause(ctx, time.Second) { // TagoIO rate limits
 			return
@@ -97,11 +90,9 @@ func (s *Service) CheckDataAmount(ctx context.Context) {
 		}
 		s.log.Info("Maintenance: bucket data amount", "pool_code", d.PoolCode, "records", amount)
 		amounts[d.PoolCode] = amount
-		nearLimit = nearLimit || amount > warningThreshold
-	}
-	if nearLimit {
-		if err := s.notifier.Notify(ctx, "Some TagoIO devices are reaching the data limit."); err != nil {
-			s.log.Error("Maintenance: Telegram notice failed", "error", err)
+		if amount > warningThreshold {
+			s.log.Error("Maintenance: bucket close to the TagoIO record limit", "pool_code", d.PoolCode,
+				"records", amount, "threshold", warningThreshold)
 		}
 	}
 
@@ -188,7 +179,10 @@ func (s *Service) PurgeTelemetry(ctx context.Context) {
 
 // region Backups
 
-const backupPrefix = "tagoio_data_handler_backup_"
+const (
+	backupPrefix  = "tagoio_data_handler_backup_"
+	partialSuffix = ".partial" // An archive being written: whatever copies the backups must not take it yet
+)
 
 // MonthlyBackup backs up the database on the first day of the month, changed or not.
 func (s *Service) MonthlyBackup(ctx context.Context) {
@@ -197,8 +191,9 @@ func (s *Service) MonthlyBackup(ctx context.Context) {
 	}
 }
 
-// Backup sends a zipped snapshot of the database to the Telegram backups chat, when something changed since the
-// last backup (or always, when forced). The changed rows stay marked until the upload succeeds.
+// Backup writes a zipped snapshot of the database to the backup folder, when something changed since the last backup
+// (or always, when forced). The changed rows stay marked until the archive is complete. Another server collects the
+// archives from there (deploy/offsite-backup).
 func (s *Service) Backup(ctx context.Context, force bool) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
@@ -231,19 +226,15 @@ func (s *Service) Backup(ctx context.Context, force bool) {
 		return
 	}
 
-	err = s.notifier.SendBackup(ctx, archive, "uploading: "+filepath.Base(archive))
-	if err != nil {
-		s.log.Error("Maintenance: backup upload failed", "file", archive, "error", err)
-	} else {
-		s.log.Info("Maintenance: backup uploaded", "file", archive)
-	}
-	if err := s.store.FinishBackup(ctx, err == nil); err != nil {
+	s.log.Info("Maintenance: backup written", "file", archive)
+	if err := s.store.FinishBackup(ctx, true); err != nil {
 		s.log.Error("Maintenance: updating backup flags failed", "error", err)
 	}
 	s.pruneBackups()
 }
 
-// zipFile writes src into a new zip archive dest, as an entry named entryName.
+// zipFile writes src into a new zip archive dest, as an entry named entryName. The archive gets its name once it is
+// complete, so dest never holds half of one.
 func zipFile(src, dest, entryName string) (err error) {
 	in, err := os.Open(src)
 	if err != nil {
@@ -251,7 +242,8 @@ func zipFile(src, dest, entryName string) (err error) {
 	}
 	defer in.Close()
 
-	out, err := os.Create(dest)
+	partial := dest + partialSuffix
+	out, err := os.Create(partial)
 	if err != nil {
 		return err
 	}
@@ -259,8 +251,11 @@ func zipFile(src, dest, entryName string) (err error) {
 		if closeErr := out.Close(); err == nil {
 			err = closeErr
 		}
+		if err == nil {
+			err = os.Rename(partial, dest)
+		}
 		if err != nil {
-			_ = os.Remove(dest)
+			_ = os.Remove(partial)
 		}
 	}()
 
@@ -275,7 +270,10 @@ func zipFile(src, dest, entryName string) (err error) {
 	if _, err := io.Copy(entry, in); err != nil {
 		return err
 	}
-	return writer.Close()
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return out.Sync()
 }
 
 // pruneBackups deletes the oldest backup archives beyond the number to keep (their names sort by date).
