@@ -85,6 +85,7 @@ write_metrics() {
 	mv "$tmp" "$METRICS_FILE" # Atomic: node_exporter never reads half a file
 }
 
+cd "$DEST" # find fails in a folder this user can't enter, such as the /root of whoever runs it by hand
 exec 9>"$DEST/.lock"
 flock -n 9 || { log "already running"; exit 1; }
 
