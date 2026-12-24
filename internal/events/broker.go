@@ -191,6 +191,13 @@ func (b *Broker) Subscribe(lastEventID string) (Subscription, func()) {
 	}
 }
 
+// Subscribers returns how many subscribers are connected.
+func (b *Broker) Subscribers() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.subscribers)
+}
+
 // replay returns the kept events published after lastEventID, and how many were published after it but are no
 // longer kept. The caller holds the lock.
 func (b *Broker) replay(lastEventID string) ([]Message, uint64) {

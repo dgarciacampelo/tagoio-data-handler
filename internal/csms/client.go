@@ -1,6 +1,7 @@
 // Package csms reads from the CSMS instances (neos-ocpp) over their HTTP API. Both production CSMS share one
-// database, so they answer with the same data: the client asks them in order and keeps the first answer, which also
-// covers one of them being down or not deployed with the API yet.
+// database, so they answer with the same payments: the client asks them in order and keeps the first answer, which also
+// covers one of them being down or not deployed with the API yet. The connected stations are different, as each station
+// connects to one of them: every CSMS is asked.
 package csms
 
 import (
@@ -126,9 +127,6 @@ func (c *Client) Payments(ctx context.Context, q PaymentsQuery) (PaymentsResult,
 }
 
 func (c *Client) payments(ctx context.Context, base string, q PaymentsQuery) (PaymentsResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-
 	params := url.Values{}
 	params.Set("since", q.Since.Format(time.RFC3339))
 	params.Set("until", q.Until.Format(time.RFC3339))
@@ -139,21 +137,80 @@ func (c *Client) payments(ctx context.Context, base string, q PaymentsQuery) (Pa
 		params.Set("limit", strconv.Itoa(q.Limit))
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/payments?"+params.Encode(), nil)
-	if err != nil {
+	var answer struct {
+		Payments  []Payment `json:"payments"`
+		Truncated bool      `json:"truncated"`
+	}
+	if err := c.get(ctx, base+"/api/payments?"+params.Encode(), &answer); err != nil {
 		return PaymentsResult{}, err
+	}
+	if answer.Payments == nil {
+		answer.Payments = []Payment{}
+	}
+	return PaymentsResult{Payments: answer.Payments, Truncated: answer.Truncated}, nil
+}
+
+// Station is a charging station of a pool.
+type Station struct {
+	PoolCode    int    `json:"pool_code"`
+	StationName string `json:"station_name"`
+}
+
+// Connections are the stations connected to the CSMS instances.
+type Connections struct {
+	Stations []Station
+	Uptime   time.Duration // Of the CSMS that started last: the stations take a while to come back to it
+}
+
+// Connections returns the stations connected to any CSMS. It fails when one of them doesn't answer: a station missing
+// from the others could be connected to it.
+//
+// ! Wire contract: neos-ocpp answers GET /api/stations in webserver/stations_api.py.
+func (c *Client) Connections(ctx context.Context) (Connections, error) {
+	if !c.Configured() {
+		return Connections{}, ErrNotConfigured
+	}
+	var result Connections
+	for i, base := range c.urls {
+		var answer struct {
+			UptimeSeconds *float64  `json:"uptime_seconds"`
+			Stations      []Station `json:"stations"`
+		}
+		if err := c.get(ctx, base+"/api/stations", &answer); err != nil {
+			return Connections{}, fmt.Errorf("%s: %w", base, err)
+		}
+		if answer.UptimeSeconds == nil || answer.Stations == nil {
+			return Connections{}, fmt.Errorf("%s: the answer has no uptime_seconds or no stations", base)
+		}
+		uptime := time.Duration(*answer.UptimeSeconds * float64(time.Second))
+		if i == 0 || uptime < result.Uptime {
+			result.Uptime = uptime
+		}
+		result.Stations = append(result.Stations, answer.Stations...)
+	}
+	return result, nil
+}
+
+// get reads a JSON answer of a CSMS into out. A rejected query (HTTP 400) is an ErrBadQuery.
+func (c *Client) get(ctx context.Context, target string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
 	}
 	req.SetBasicAuth(c.creds.User, c.creds.Secret)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return PaymentsResult{}, err
+		return err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
-		return PaymentsResult{}, err
+		return err
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -162,20 +219,12 @@ func (c *Client) payments(ctx context.Context, base string, q PaymentsQuery) (Pa
 		}
 		_ = json.Unmarshal(body, &answer)
 		if resp.StatusCode == http.StatusBadRequest {
-			return PaymentsResult{}, fmt.Errorf("%w: %s", ErrBadQuery, answer.Error)
+			return fmt.Errorf("%w: %s", ErrBadQuery, answer.Error)
 		}
-		return PaymentsResult{}, errors.New(strings.TrimSpace(fmt.Sprintf("HTTP %d %s", resp.StatusCode, answer.Error)))
+		return errors.New(strings.TrimSpace(fmt.Sprintf("HTTP %d %s", resp.StatusCode, answer.Error)))
 	}
-
-	var answer struct {
-		Payments  []Payment `json:"payments"`
-		Truncated bool      `json:"truncated"`
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("decoding the answer: %w", err)
 	}
-	if err := json.Unmarshal(body, &answer); err != nil {
-		return PaymentsResult{}, fmt.Errorf("decoding the payments: %w", err)
-	}
-	if answer.Payments == nil {
-		answer.Payments = []Payment{}
-	}
-	return PaymentsResult{Payments: answer.Payments, Truncated: answer.Truncated}, nil
+	return nil
 }

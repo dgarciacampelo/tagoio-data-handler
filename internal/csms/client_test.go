@@ -144,3 +144,48 @@ func TestAnUnconfiguredClientAsksNoOne(t *testing.T) {
 		}
 	}
 }
+
+// stationsServer answers GET /api/stations with status and body.
+func stationsServer(t *testing.T, status int, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, secret, _ := r.BasicAuth(); secret != creds.Secret || r.URL.Path != "/api/stations" {
+			status = http.StatusForbidden
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestConnectionsJoinTheStationsOfEveryCSMS(t *testing.T) {
+	first := stationsServer(t, http.StatusOK, `{"uptime_seconds": 3600.5, "stations": [{"pool_code": 221018, "station_name": "P1"}]}`)
+	second := stationsServer(t, http.StatusOK, `{"uptime_seconds": 42, "stations": [{"pool_code": 221006, "station_name": "ST1"}]}`)
+
+	got, err := New([]string{first, second}, creds, nil).Connections(context.Background())
+
+	if err != nil || got.Uptime != 42*time.Second {
+		t.Fatalf("Connections = %+v, %v; want the uptime of the CSMS that started last", got, err)
+	}
+	if len(got.Stations) != 2 || got.Stations[0] != (Station{221018, "P1"}) || got.Stations[1] != (Station{221006, "ST1"}) {
+		t.Fatalf("stations %+v; want those of both", got.Stations)
+	}
+}
+
+func TestConnectionsAreUnknownUnlessEveryCSMSAnswers(t *testing.T) {
+	up := stationsServer(t, http.StatusOK, `{"uptime_seconds": 3600, "stations": []}`)
+	for name, other := range map[string]string{
+		"without the API": stationsServer(t, http.StatusForbidden, ""),
+		"health check":    stationsServer(t, http.StatusOK, "OK"),
+		"other JSON":      stationsServer(t, http.StatusOK, `{"error": "x"}`),
+		"down":            "http://127.0.0.1:1",
+	} {
+		if got, err := New([]string{up, other}, creds, nil).Connections(context.Background()); err == nil {
+			t.Errorf("%s: Connections = %+v; want an error", name, got)
+		}
+	}
+	if _, err := New(nil, creds, nil).Connections(context.Background()); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("without URLs: %v; want ErrNotConfigured", err)
+	}
+}

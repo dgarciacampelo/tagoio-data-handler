@@ -30,10 +30,10 @@ type Bucket interface {
 	Insert(ctx context.Context, poolCode int, records ...tagoio.DataInput) error
 }
 
-// stationKey identifies a station.
-type stationKey struct {
-	poolCode    int
-	stationName string
+// StationKey identifies a station.
+type StationKey struct {
+	PoolCode    int
+	StationName string
 }
 
 // connector is the live state of a connector.
@@ -62,17 +62,19 @@ type Service struct {
 	mu          sync.RWMutex
 	connectors  map[ConnectorKey]*connector
 	sessions    map[ConnectorKey]SessionUpdate // Sessions in progress
-	translated  map[stationKey]map[int]string  // Dashboard status text of each connector of a station
-	connections map[stationKey]connection      // Connection state of each station, as last reported
+	translated  map[StationKey]map[int]string  // Dashboard status text of each connector of a station
+	connections map[StationKey]connection      // Connection state of each station, as last reported
 	versions    map[int]uint64                 // Per pool, bumped on every change (the management panel's stream)
 
 	pushes chan push
 }
 
-// connection is the connection state of a station and since when.
+// connection is the connection state of a station.
 type connection struct {
-	state string // ConnectionOnline, ConnectionBooting or ConnectionOffline
-	since time.Time
+	state           string    // ConnectionOnline, ConnectionBooting or ConnectionOffline
+	since           time.Time // When it changed to state (zero when unknown)
+	heard           time.Time // Its last live update (zero: none since this service started)
+	publicDashboard bool      // As last reported
 }
 
 // New creates the service; call Load, then Run.
@@ -81,21 +83,28 @@ func New(s *store.Store, b Bucket, log *slog.Logger) *Service {
 		store: s, bucket: b, log: log, now: time.Now,
 		connectors:  map[ConnectorKey]*connector{},
 		sessions:    map[ConnectorKey]SessionUpdate{},
-		translated:  map[stationKey]map[int]string{},
-		connections: map[stationKey]connection{},
+		translated:  map[StationKey]map[int]string{},
+		connections: map[StationKey]connection{},
 		versions:    map[int]uint64{},
 		pushes:      make(chan push, pushQueueSize),
 	}
 }
 
-// Load restores the connector statuses saved before the last restart.
+// Load restores the connector statuses and the station connections saved before the last restart.
 func (s *Service) Load(ctx context.Context) error {
 	statuses, err := s.store.ConnectorStatuses(ctx)
 	if err != nil {
 		return err
 	}
+	connections, err := s.store.StationConnections(ctx)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, c := range connections {
+		s.connections[StationKey{c.PoolCode, c.StationName}] = connection{state: c.State, since: c.Since, publicDashboard: c.PublicDashboard}
+	}
 	for _, row := range statuses {
 		status, ok := ParseStatus(row.Status)
 		if !ok {
@@ -103,9 +112,7 @@ func (s *Service) Load(ctx context.Context) error {
 		}
 		key := ConnectorKey{PoolCode: row.PoolCode, StationName: row.StationName, ConnectorID: row.ConnectorID}
 		s.connectors[key] = &connector{status: status}
-		s.translatedOf(key)[key.ConnectorID] = translateStatus(string(status), ConnectionOnline)
-		// As the dashboards show them after a restart: online until the station reports again
-		s.connections[stationKey{key.PoolCode, key.StationName}] = connection{state: ConnectionOnline}
+		s.translatedOf(key)[key.ConnectorID] = translateStatus(string(status), s.connections[StationKey{key.PoolCode, key.StationName}].state)
 	}
 	s.log.Info("Charge points: statuses restored", "connectors", len(statuses))
 	return nil
@@ -141,7 +148,7 @@ func (s *Service) enqueue(poolCode int, records ...tagoio.DataInput) {
 
 // translatedOf returns the status texts of a connector's station; the caller holds the write lock.
 func (s *Service) translatedOf(key ConnectorKey) map[int]string {
-	sk := stationKey{key.PoolCode, key.StationName}
+	sk := StationKey{key.PoolCode, key.StationName}
 	texts, ok := s.translated[sk]
 	if !ok {
 		texts = map[int]string{}
@@ -184,6 +191,11 @@ func (s *Service) UpdateStatus(ctx context.Context, u StatusUpdate) (ConnectorSt
 	}); err != nil {
 		return ConnectorState{}, err
 	}
+	if u.ConnectionStatus != "" {
+		if err := s.storeConnection(ctx, key, u.ConnectionStatus, u.HasPublicDashboard); err != nil {
+			return ConnectorState{}, err
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -203,10 +215,7 @@ func (s *Service) UpdateStatus(ctx context.Context, u StatusUpdate) (ConnectorSt
 	c.status = status
 	c.lastUpdate = s.now()
 	if u.ConnectionStatus != "" {
-		sk := stationKey{key.PoolCode, key.StationName}
-		if conn := s.connections[sk]; conn.state != u.ConnectionStatus {
-			s.connections[sk] = connection{state: u.ConnectionStatus, since: s.now()}
-		}
+		s.setConnection(key, u.ConnectionStatus, u.HasPublicDashboard)
 	}
 	s.versions[key.PoolCode]++
 
@@ -215,6 +224,57 @@ func (s *Service) UpdateStatus(ctx context.Context, u StatusUpdate) (ConnectorSt
 		s.pushStatus(key, u)
 	}
 	return s.stateOf(key, c), nil
+}
+
+// storeConnection saves the connection of a connector's station.
+func (s *Service) storeConnection(ctx context.Context, key ConnectorKey, state string, publicDashboard bool) error {
+	return s.store.UpsertStationConnection(ctx, store.StationConnection{
+		PoolCode: key.PoolCode, StationName: key.StationName, State: state, Since: s.now(), PublicDashboard: publicDashboard,
+	})
+}
+
+// setConnection records the connection a live update of a connector's station brings; the caller holds the write lock.
+func (s *Service) setConnection(key ConnectorKey, state string, publicDashboard bool) {
+	sk := StationKey{key.PoolCode, key.StationName}
+	conn := s.connections[sk]
+	if conn.state != state {
+		conn.state, conn.since = state, s.now()
+	}
+	conn.heard, conn.publicDashboard = s.now(), publicDashboard
+	s.connections[sk] = conn
+}
+
+// DisconnectAbsent puts offline the stations that show as connected and aren't in connected, the stations the CSMS had
+// connected at asOf. The CSMS reports a station that drops, but not one that was connected before the CSMS restarted
+// and never came back: it would show as online, and available, until it connects again. A station heard since asOf is
+// left alone. It returns the stations put offline.
+func (s *Service) DisconnectAbsent(ctx context.Context, connected map[StationKey]bool, asOf time.Time) ([]StationKey, error) {
+	s.mu.RLock()
+	absent := map[StationKey]connection{}
+	for key, conn := range s.connections {
+		if conn.state != ConnectionOffline && !connected[key] && conn.heard.Before(asOf) {
+			absent[key] = conn
+		}
+	}
+	s.mu.RUnlock()
+
+	var disconnected []StationKey
+	for key, conn := range absent {
+		s.mu.RLock()
+		changed := s.connections[key] != conn
+		s.mu.RUnlock()
+		if changed { // It was heard while the others were put offline
+			continue
+		}
+		if _, err := s.UpdateStatus(ctx, StatusUpdate{
+			PoolCode: key.PoolCode, StationName: key.StationName, ConnectionStatus: ConnectionOffline,
+			HasPublicDashboard: conn.publicDashboard,
+		}); err != nil {
+			return disconnected, err
+		}
+		disconnected = append(disconnected, key)
+	}
+	return disconnected, nil
 }
 
 // checkQuarantine updates the quarantine of a connector for an incoming status; it reports whether a new
@@ -322,7 +382,7 @@ func (s *Service) UpdateSession(ctx context.Context, u SessionUpdate) error {
 			return nil
 		}
 	} else {
-		if err := s.inferCharging(ctx, key); err != nil {
+		if err := s.inferCharging(ctx, u); err != nil {
 			return err
 		}
 		s.mu.Lock()
@@ -382,20 +442,25 @@ func (s *Service) BackfillSession(ctx context.Context, u SessionUpdate) (bool, e
 	return true, nil
 }
 
-// inferCharging marks a connector as charging when it reports meter values while showing another status (a
-// status update was lost, or the service restarted during the session).
-func (s *Service) inferCharging(ctx context.Context, key ConnectorKey) error {
+// inferCharging marks a connector as charging, and its station as online, when it reports meter values while showing
+// another status (a status update was lost, or the service restarted during the session).
+func (s *Service) inferCharging(ctx context.Context, u SessionUpdate) error {
+	key := u.Key()
 	s.mu.Lock()
 	c, ok := s.connectors[key]
 	stale := ok && !c.status.InSession()
 	if stale {
 		c.status = StatusCharging
+		s.setConnection(key, ConnectionOnline, u.HasPublicDashboard)
 	}
 	s.mu.Unlock()
 	if !stale {
 		return nil
 	}
 	s.log.Info("Charge points: charging inferred from session telemetry", "pool_code", key.PoolCode, "station", key.StationName, "connector", key.ConnectorID)
+	if err := s.storeConnection(ctx, key, ConnectionOnline, u.HasPublicDashboard); err != nil {
+		return err
+	}
 	return s.store.UpsertConnectorStatus(ctx, store.ConnectorStatus{
 		PoolCode: key.PoolCode, StationName: key.StationName, ConnectorID: key.ConnectorID, Status: string(StatusCharging),
 	})
@@ -596,8 +661,8 @@ func (s *Service) DeleteStation(ctx context.Context, poolCode int, stationName s
 			s.versions[key.PoolCode]++
 		}
 	}
-	delete(s.translated, stationKey{poolCode, stationName})
-	delete(s.connections, stationKey{poolCode, stationName})
+	delete(s.translated, StationKey{poolCode, stationName})
+	delete(s.connections, StationKey{poolCode, stationName})
 	s.versions[poolCode]++
 	return existed, nil
 }

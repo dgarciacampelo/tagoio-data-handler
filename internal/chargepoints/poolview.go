@@ -13,7 +13,7 @@ import (
 type StationView struct {
 	Name            string
 	Connection      string    // ConnectionOnline, ConnectionBooting or ConnectionOffline
-	ConnectionSince time.Time // Zero when unknown (before the last restart)
+	ConnectionSince time.Time // Zero when unknown
 	Connectors      []ConnectorView
 }
 
@@ -37,7 +37,7 @@ func (s *Service) PoolView(poolCode int) []StationView {
 		}
 		station, ok := byName[key.StationName]
 		if !ok {
-			conn := s.connections[stationKey{poolCode, key.StationName}]
+			conn := s.connections[StationKey{poolCode, key.StationName}]
 			station = &StationView{Name: key.StationName, Connection: conn.state, ConnectionSince: conn.since}
 			if station.Connection == "" {
 				station.Connection = ConnectionOnline
@@ -69,6 +69,13 @@ func (s *Service) PoolVersion(poolCode int) uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.versions[poolCode]
+}
+
+// IsOffline reports whether a station is known to be disconnected from its CSMS, so it can't take an order now.
+func (s *Service) IsOffline(poolCode int, stationName string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.connections[StationKey{poolCode, stationName}].state == ConnectionOffline
 }
 
 // HasStation reports whether a station of the pool is known.

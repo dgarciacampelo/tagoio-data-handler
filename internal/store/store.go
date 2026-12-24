@@ -59,6 +59,7 @@ var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migratePayterTerminals,
 	migrateSessionStopMotive,
 	migrateJobRuns,
+	migrateStationConnections,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

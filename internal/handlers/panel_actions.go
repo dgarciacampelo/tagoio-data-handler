@@ -380,7 +380,8 @@ func (a *App) PanelCPOAPI(w http.ResponseWriter, r *http.Request) {
 // region Stations
 
 // PanelResetAPI asks the CSMS for a soft reset of a station (POST /api/panel/{device_id}/stations/{station}/reset).
-// The CSMS doesn't report the outcome back: the station going offline and online again shows in the stream.
+// The CSMS doesn't report the outcome back: the station going offline and online again shows in the stream. It drops an
+// order for a station that isn't connected, so that one is refused here.
 func (a *App) PanelResetAPI(w http.ResponseWriter, r *http.Request) {
 	caller, ok := a.panelAuth(w, r)
 	if !ok {
@@ -389,6 +390,10 @@ func (a *App) PanelResetAPI(w http.ResponseWriter, r *http.Request) {
 	station := strings.TrimSpace(r.PathValue("station"))
 	if !a.ChargePoints.HasStation(caller.poolCode, station) {
 		writeAPIError(w, http.StatusNotFound, dto.ErrorCodeNotFound, "Unknown station")
+		return
+	}
+	if a.ChargePoints.IsOffline(caller.poolCode, station) {
+		writeAPIError(w, http.StatusConflict, dto.ErrorCodeConflict, "The station is not connected")
 		return
 	}
 	now := time.Now()

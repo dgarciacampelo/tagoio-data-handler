@@ -1,4 +1,5 @@
-// This file holds the station profiles (number of connectors) and the last known status of every connector.
+// This file holds the station profiles (number of connectors), the last known status of every connector and the last
+// known connection of every station.
 
 package store
 
@@ -7,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ConnectorStatus is the last known OCPP status of a connector.
@@ -44,7 +46,8 @@ func (s *Store) RegisterConnector(ctx context.Context, poolCode int, stationName
 	return nil
 }
 
-// DeleteStation removes a station profile and its connector statuses; it reports whether the profile existed.
+// DeleteStation removes a station profile, its connector statuses and its connection; it reports whether the profile
+// existed.
 func (s *Store) DeleteStation(ctx context.Context, poolCode int, stationName string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -58,6 +61,9 @@ func (s *Store) DeleteStation(ctx context.Context, poolCode int, stationName str
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM connector_status WHERE pool_code = ? AND station_name = ?", poolCode, stationName); err != nil {
 		return false, fmt.Errorf("store: deleting connector statuses of %d/%s: %w", poolCode, stationName, err)
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM station_connection WHERE pool_code = ? AND station_name = ?", poolCode, stationName); err != nil {
+		return false, fmt.Errorf("store: deleting the connection of %d/%s: %w", poolCode, stationName, err)
 	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("store: deleting station %d/%s: %w", poolCode, stationName, err)
@@ -97,4 +103,79 @@ func (s *Store) ConnectorStatuses(ctx context.Context) ([]ConnectorStatus, error
 		statuses = append(statuses, c)
 	}
 	return statuses, rows.Err()
+}
+
+// StationConnection is the last known connection of a station to its CSMS.
+type StationConnection struct {
+	PoolCode        int
+	StationName     string
+	State           string    // As the CSMS reports it: Online, Booting or Offline
+	Since           time.Time // When it changed to State; zero when unknown (before the connections were stored)
+	PublicDashboard bool      // Whether the station has a public TagoIO dashboard, as last reported
+}
+
+// migrateStationConnections adds the connection of each station, which was only kept in memory: after a restart every
+// station showed as online. The known stations take the one their statuses imply: a station that goes offline has
+// every connector set to Unavailable.
+func migrateStationConnections(ctx context.Context, tx *sql.Tx) error {
+	statements := []string{
+		`CREATE TABLE station_connection(
+			pool_code INTEGER NOT NULL,
+			station_name TEXT NOT NULL,
+			state TEXT NOT NULL,
+			since TEXT NOT NULL DEFAULT '',
+			public_dashboard INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (pool_code, station_name))`,
+		`INSERT INTO station_connection (pool_code, station_name, state)
+		SELECT pool_code, station_name, CASE WHEN MIN(charge_point_status = 'Unavailable') = 1 THEN 'Offline' ELSE 'Online' END
+		FROM connector_status GROUP BY pool_code, station_name`,
+	}
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UpsertStationConnection stores the connection of a station. Since is only taken when the state changes, so a station
+// that reports the same connection again keeps the moment it started.
+func (s *Store) UpsertStationConnection(ctx context.Context, c StationConnection) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO station_connection (pool_code, station_name, state, since, public_dashboard)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(pool_code, station_name) DO UPDATE SET
+			since = CASE WHEN state = excluded.state THEN since ELSE excluded.since END,
+			state = excluded.state, public_dashboard = excluded.public_dashboard
+		WHERE state <> excluded.state OR public_dashboard <> excluded.public_dashboard`,
+		c.PoolCode, c.StationName, c.State, c.Since.UTC().Format(time.RFC3339), c.PublicDashboard)
+	if err != nil {
+		return fmt.Errorf("store: upserting the connection of %d/%s: %w", c.PoolCode, c.StationName, err)
+	}
+	return nil
+}
+
+// StationConnections returns the stored connection of every station, to rebuild the in-memory state at startup.
+func (s *Store) StationConnections(ctx context.Context) ([]StationConnection, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT pool_code, station_name, state, since, public_dashboard
+		FROM station_connection ORDER BY pool_code, station_name`)
+	if err != nil {
+		return nil, fmt.Errorf("store: listing station connections: %w", err)
+	}
+	defer rows.Close()
+
+	var connections []StationConnection
+	for rows.Next() {
+		var c StationConnection
+		var since string
+		if err := rows.Scan(&c.PoolCode, &c.StationName, &c.State, &since, &c.PublicDashboard); err != nil {
+			return nil, fmt.Errorf("store: reading station connection: %w", err)
+		}
+		if since != "" {
+			if c.Since, err = time.Parse(time.RFC3339, since); err != nil {
+				return nil, fmt.Errorf("store: connection of %d/%s: %w", c.PoolCode, c.StationName, err)
+			}
+		}
+		connections = append(connections, c)
+	}
+	return connections, rows.Err()
 }
