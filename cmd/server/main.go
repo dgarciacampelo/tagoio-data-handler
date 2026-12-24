@@ -32,6 +32,7 @@ import (
 	"github.com/dgarciacampelo/tagoio-handler/internal/panelauth"
 	"github.com/dgarciacampelo/tagoio-handler/internal/poolactions"
 	"github.com/dgarciacampelo/tagoio-handler/internal/pools"
+	"github.com/dgarciacampelo/tagoio-handler/internal/presence"
 	"github.com/dgarciacampelo/tagoio-handler/internal/provisioning"
 	"github.com/dgarciacampelo/tagoio-handler/internal/scheduler"
 	"github.com/dgarciacampelo/tagoio-handler/internal/store"
@@ -118,6 +119,7 @@ func run(logger *slog.Logger) error {
 	poolConfigs := pools.NewCache(buckets, logger)
 	analyses := analysis.New(registry, buckets, poolConfigs, broker, logger, cfg.DryRun)
 	provisioner := provisioning.New(tago, registry, db, buckets, logger, cfg.Location)
+	csmsClient := csms.New(cfg.CSMSURLs, cfg.ServiceAPI, nil)
 	upkeep := maintenance.New(db, tago, registry, buckets, logger, cfg.Location, cfg.DatabasePath, cfg.BackupsToKeep)
 
 	ui, err := newRenderer(cfg)
@@ -152,6 +154,9 @@ func run(logger *slog.Logger) error {
 
 	startWorker(stations.Run)
 	startWorker(broker.RunSummaries)
+	if csmsClient.Configured() {
+		startWorker(presence.New(csmsClient, len(cfg.CSMSURLs), broker.Subscribers, stations, logger).Run)
+	}
 	startWorker(func(ctx context.Context) { poolConfigs.LoadAll(ctx, registry.PoolCodes()) })
 
 	for analysisName, token := range cfg.AnalysisTokens {
@@ -180,7 +185,7 @@ func run(logger *slog.Logger) error {
 		handlers: handlers.New(handlers.Deps{
 			Log: logger, Config: cfg, Store: db, Broker: broker, ChargePoints: stations, Pools: poolConfigs,
 			Devices: registry, Bucket: buckets, Provisioning: provisioner, Maintenance: upkeep, UI: ui, Jobs: ctx,
-			CSMS: csms.New(cfg.CSMSURLs, cfg.ServiceAPI, nil), Inspect: inspect.New(tago, registry, stations, logger),
+			CSMS: csmsClient, Inspect: inspect.New(tago, registry, stations, logger),
 			Actions:   poolactions.New(buckets, poolConfigs, broker, logger),
 			PanelAuth: panelauth.New(tago, cfg.TagoRunURL, cfg.CookieSecret, logger),
 			PanelData: buckets,

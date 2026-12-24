@@ -410,6 +410,30 @@ func TestPanelResetIsLimitedPerStation(t *testing.T) {
 	}
 }
 
+func TestPanelResetNeedsTheStationConnected(t *testing.T) {
+	h := newPanelHarness(t)
+	session := h.session(t, "cpo-220001", labDevice)
+	reset := "/api/panel/" + labDevice + "/stations/ST1/reset"
+	report := func(connection string) {
+		t.Helper()
+		if _, err := h.stations.UpdateStatus(context.Background(), chargepoints.StatusUpdate{PoolCode: 220001, StationName: "ST1",
+			ConnectionStatus: connection, ChargePointStatus: "Available"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report(chargepoints.ConnectionOffline)
+	w := h.do(http.MethodPost, reset, session, "")
+	if answer := decodeBody[dto.APIError](t, w); w.Code != http.StatusConflict || answer.Code != dto.ErrorCodeConflict {
+		t.Errorf("reset of an offline station: %d %+v; want 409 conflict", w.Code, answer)
+	}
+
+	report(chargepoints.ConnectionOnline)
+	if w := h.do(http.MethodPost, reset, session, ""); w.Code != http.StatusAccepted {
+		t.Errorf("reset once it is back: %d %s; want 202, the refused one doesn't count for the limit", w.Code, w.Body)
+	}
+}
+
 func TestPanelHistory(t *testing.T) {
 	h := newPanelHarness(t)
 	add := func(tx int, meta map[string]any) {

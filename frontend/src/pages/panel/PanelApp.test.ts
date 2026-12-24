@@ -48,6 +48,7 @@ function stubPanelAPIs(sessionStatus = 200) {
 			return sessionStatus === 200 ? json(session) : json({ code: 'forbidden', message: 'no' }, sessionStatus);
 		}
 		if (url.endsWith('/overview')) return json(overview);
+		if (url.endsWith('/reset')) return json({ code: 'conflict', message: 'offline' }, 409);
 		if (url.includes('/history')) return json({ items: [], total: 0, page: 1, page_size: 25, totals: { sessions: 0, minutes: 0, energy_kwh: 0, cost: 0 } });
 		if (url.endsWith('/stream')) {
 			const body = new ReadableStream<Uint8Array>({
@@ -92,6 +93,24 @@ describe('PanelApp', () => {
 		expect(text).toContain(m.panel_connection_online());
 		expect(text).toContain('Dinámico normal');
 		expect(text).toContain('7,2 kW');
+	});
+
+	it('says that a station that has just dropped cannot be reset', async () => {
+		const fetch = stubPanelAPIs();
+		render(PanelApp, { sdk: fakeSDK() });
+		await settle();
+
+		const press = async (label: string) => {
+			const button = [...document.querySelectorAll('button')].find((b) => textOf(b) === label);
+			expect(button, label).toBeDefined();
+			button!.click();
+			await settle();
+		};
+		await press(m.panel_reset());
+		await press(m.panel_reset_yes());
+
+		expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/stations/ST1/reset'))).toBe(true);
+		expect(textOf(document.body)).toContain(m.panel_reset_offline());
 	});
 
 	it('shows only the section of the TagoIO tab', async () => {

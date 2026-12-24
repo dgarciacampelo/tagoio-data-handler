@@ -29,6 +29,7 @@ internal/
   chargepoints           Connector statuses (with the under-voltage quarantine) and charging sessions
   bucket                 A pool's TagoIO bucket by pool code (device-full recovery, validation toasts, cleanup)
   devices                Pool -> TagoIO device and token registry
+  presence               Asks the CSMS which stations are connected, and puts the others offline
   pools                  Pool configuration cache (operator, rates, pre-authorization) and CSMS pool setup
   provisioning           CPO sign-up: pool device, and a new TagoIO user or the existing one of the email
   inspect                Read-only TagoIO inspection: devices, run users, per-pool consistency report
@@ -63,6 +64,12 @@ This service also calls the CSMS: the payments page of the eMSP dashboard (`/ems
 the same from either; the second one only covers the first being down. When one answers after another didn't, the
 payments and session pages name the one that didn't, and the log has a warning with the reason (a wrong name, port or
 network). Without `CSMS_URLS` the page says it isn't configured. The rows carry no personal data (`internal/csms`, neos-ocpp `payment_history.py`).
+
+It also asks every CSMS in `CSMS_URLS` once a minute which stations it has connected (`GET /api/stations`, same
+credentials), and puts offline the ones that none has (`internal/presence`): the CSMS reports a station that drops, but
+not one that was connected when the CSMS restarted and never came back. Nothing changes when a CSMS doesn't answer,
+restarted less than 5 minutes ago, or when more CSMS than those in `CSMS_URLS` are on the event stream. So `CSMS_URLS`
+must list every CSMS.
 
 All of them use HTTP Basic with `APP_DEFAULT_USER` / `APP_DEFAULT_TOKEN`. The admin pages use a login form and a
 signed session cookie (`APP_ADMIN_USER` / `APP_ADMIN_TOKEN`, `DASHBOARD_SECRET_TOKEN`).

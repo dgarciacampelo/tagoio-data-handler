@@ -4,6 +4,7 @@
 place, without a dialog), the state of each station with its RESET button, and the history of finished sessions.
 -->
 <script lang="ts">
+	import { ApiError } from '$lib/api';
 	import { errorMessage } from '$lib/errors';
 	import type { PanelLive, PanelOverview, PanelResetResult } from '$lib/contract.gen';
 	import Icon from '$lib/components/Icon.svelte';
@@ -59,7 +60,9 @@ place, without a dialog), the state of each station with its RESET button, and t
 			await client.call<PanelResetResult>('POST', `/stations/${encodeURIComponent(station)}/reset`);
 			notify(m.panel_reset_sent({ station }));
 		} catch (error) {
-			notify(errorMessage(error));
+			// It dropped after the page last heard of it
+			const offline = error instanceof ApiError && error.code === 'conflict';
+			notify(offline ? m.panel_reset_offline() : errorMessage(error));
 		} finally {
 			resetting = { ...resetting, [station]: false };
 		}
