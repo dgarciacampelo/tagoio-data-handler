@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -384,6 +385,38 @@ func TestPanelConfigurationChanges(t *testing.T) {
 	}
 	if records := h.tago.Records(labToken, "operator_info"); len(records) != 1 || records[0].Metadata["nombre"] != "Velo" {
 		t.Errorf("operator records = %v", records)
+	}
+}
+
+func TestPanelSavesFinishWhenThePanelCloses(t *testing.T) {
+	// The browser drops the request when the CPO closes the tab, or changes it, before the answer. The CSMS already
+	// has the change by then, so the bucket must get all of it
+	h := newPanelHarness(t)
+	session := h.session(t, "cpo-220001", labDevice)
+	h.tago.AddRecord(labToken, tagoio.DataRecord{Variable: "rate_costs", Group: "1", Metadata: map[string]any{"llanas": 0.1}})
+	h.tago.AddRecord(labToken, tagoio.DataRecord{Variable: "withholding_amount", Group: "1", Value: 10})
+
+	ctx, closePanel := context.WithCancel(context.Background())
+	defer closePanel()
+	go func() { // As soon as the first variable is deleted
+		for h.tago.Calls("DELETE /data") == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		closePanel()
+	}()
+	body := strings.NewReader(`{"off_peak":0.2,"flat":0.3,"peak":0.4,"vat_percent":21,"withholding":40}`)
+	r := httptest.NewRequestWithContext(ctx, http.MethodPut, "/api/panel/"+labDevice+"/rates", body)
+	r.Header.Set("Authorization", "Bearer "+session)
+	h.handler.ServeHTTP(httptest.NewRecorder(), r)
+
+	if e := h.event(t); e["rate_flat"] != 0.3 {
+		t.Errorf("rates event = %v", e)
+	}
+	if rates := h.tago.Records(labToken, "rate_costs"); len(rates) != 1 || fmt.Sprint(rates[0].Metadata["llanas"]) != "0.3" {
+		t.Errorf("rates after closing the panel = %+v", rates)
+	}
+	if amount := h.tago.Records(labToken, "withholding_amount"); len(amount) != 1 || fmt.Sprint(amount[0].Value) != "40" {
+		t.Errorf("withholding after closing the panel = %+v", amount)
 	}
 }
 

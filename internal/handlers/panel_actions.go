@@ -50,6 +50,12 @@ func (g *resetGuard) allow(key string, now time.Time) (time.Duration, bool) {
 	return 0, true
 }
 
+// changeContext is the context of a change to a pool. It outlives the request: the CSMS gets the change first, and
+// closing the panel, or stopping the service, must not leave the pool's bucket without it.
+func changeContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), panelTimeout)
+}
+
 // region Cards
 
 // PanelCardsAPI lists the pool's RFID cards (GET /api/panel/{device_id}/cards).
@@ -156,7 +162,7 @@ func (a *App) saveCard(w http.ResponseWriter, r *http.Request, pathID string) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	existing, groups, err := a.panelCardRecords(ctx, caller.poolCode)
 	if err != nil {
@@ -228,7 +234,7 @@ func (a *App) PanelDeleteCardAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("card_id"))
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	cards, groups, err := a.panelCardRecords(ctx, caller.poolCode)
 	if err != nil {
@@ -275,7 +281,7 @@ func (a *App) PanelRatesAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "vat_percent must be 0-30 and withholding 0-500")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	// The VAT as a percentage: a value of 1 or less would be taken as a fraction
 	vat := body.VATPercent / 100
@@ -302,7 +308,7 @@ func (a *App) PanelMaxPowerAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "max_power_w must be between 1000 and 10000000")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	watts := math.Round(body.MaxPowerW)
 	if err := a.Actions.SetMaxPower(ctx, caller.poolCode, watts, true); err != nil {
@@ -328,7 +334,7 @@ func (a *App) PanelModeAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "Unknown load balancing mode")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	label, err := a.Actions.SetLoadBalancingMode(ctx, caller.poolCode, body.Mode)
 	if err != nil {
@@ -362,7 +368,7 @@ func (a *App) PanelCPOAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "name is required and email must be valid")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), panelTimeout)
+	ctx, cancel := changeContext(r)
 	defer cancel()
 	_, err := a.Actions.SetCPOInfo(ctx, caller.poolCode, poolactions.CPOInfo{
 		Name: body.Name, FiscalID: body.FiscalID, Address: body.Address, Phone: body.Phone, Email: body.Email, Web: body.Web,

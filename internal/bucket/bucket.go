@@ -21,8 +21,10 @@ import (
 const routineRetentionWeeks = 2
 
 const (
-	replaceSettle  = time.Second      // Pause between deleting and re-inserting a variable (TagoIO applies deletes asynchronously)
-	feedbackLength = 10 * time.Second // How long a validation toast stays before it is removed
+	replaceSettle   = time.Second      // Pause between deleting and re-inserting a variable (TagoIO applies deletes asynchronously)
+	replaceAttempts = 3                // Inserts tried by Replace, a second apart
+	replaceTimeout  = 45 * time.Second // For the whole Replace, whatever the caller's deadline
+	feedbackLength  = 10 * time.Second // How long a validation toast stays before it is removed
 )
 
 // Connector is a known station connector of a pool.
@@ -95,17 +97,27 @@ func (s *Service) Delete(ctx context.Context, poolCode int, variable, group stri
 }
 
 // Replace deletes every record of a variable (of group, when set) and inserts record, so the dashboards show
-// only the new value.
+// only the new value. Once it starts, it ignores the cancellation of ctx: between both steps the variable is gone,
+// and a pool without its rates gets the default ones at the next restart.
 func (s *Service) Replace(ctx context.Context, poolCode int, variable, group string, record tagoio.DataInput) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("bucket: replacing %s of pool %d: %w", variable, poolCode, err)
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replaceTimeout)
+	defer cancel()
+
 	if _, err := s.Delete(ctx, poolCode, variable, group, 0); err != nil {
 		return err
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(replaceSettle):
+	var err error
+	for range replaceAttempts {
+		time.Sleep(replaceSettle)
+		if err = s.Insert(ctx, poolCode, record); err == nil {
+			return nil
+		}
+		s.log.Warn("Bucket: storing the new value failed", "pool_code", poolCode, "variable", variable, "error", err)
 	}
-	return s.Insert(ctx, poolCode, record)
+	return err
 }
 
 // LastValue returns the latest record of a variable in a pool's bucket, or nil.
