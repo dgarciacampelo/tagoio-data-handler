@@ -143,6 +143,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		case <-time.After(time.Duration(attempt) * time.Second):
 		}
 	}
+	if urlErr := (*url.Error)(nil); errors.As(err, &urlErr) {
+		err = urlErr.Err // Its text holds the whole URL, whose query carries card IDs, and this error is logged
+	}
 	return fmt.Errorf("tagoio: %s %s: %w", method, path, err)
 }
 

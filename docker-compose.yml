@@ -29,7 +29,7 @@ services:
       # The container gives this folder to its service user at start. DATA_DIR points a local test at a copy.
       - ${DATA_DIR:-./database_files}:/data:rw
     stop_grace_period: 20s
-    restart: on-failure:5
+    restart: unless-stopped # Also after a reboot of the server or of Docker, unlike on-failure
 
 networks:
   tagoio-data-network:
