@@ -31,15 +31,15 @@ type PanelSession struct {
 
 // PanelOverview is the configuration of a pool, read when the panel opens and after each change.
 type PanelOverview struct {
-	PoolCode          int                 `json:"pool_code"`
-	InstallationName  string              `json:"installation_name"`
-	CPO               PanelCPO            `json:"cpo"`
-	Rates             PanelRates          `json:"rates"`
-	MaxPowerW         float64             `json:"max_power_w"`
-	LoadBalancingMode string              `json:"load_balancing_mode"` // Label, e.g. "Dinámico normal"
-	BalancingModes    []string            `json:"balancing_modes"`     // Every label, in order
-	Stations          []string            `json:"stations"`            // Station names, sorted
-	Bands             []PanelTariffPeriod `json:"bands"`               // Weekday tariff periods (weekends and holidays: off-peak)
+	PoolCode          int            `json:"pool_code"`
+	InstallationName  string         `json:"installation_name"`
+	CPO               PanelCPO       `json:"cpo"`
+	Rates             PanelRates     `json:"rates"`
+	MaxPowerW         float64        `json:"max_power_w"`
+	LoadBalancingMode string         `json:"load_balancing_mode"` // Label, e.g. "Dinámico normal"
+	BalancingModes    []string       `json:"balancing_modes"`     // Every label, in order
+	Stations          []string       `json:"stations"`            // Station names, sorted
+	Bands             []TariffPeriod `json:"bands"`               // Weekday tariff periods (weekends and holidays: off-peak)
 }
 
 // PanelCPO are the operator details.
@@ -59,13 +59,6 @@ type PanelRates struct {
 	Peak        float64 `json:"peak"`
 	VATPercent  float64 `json:"vat_percent"`
 	Withholding float64 `json:"withholding"`
-}
-
-// PanelTariffPeriod is a weekday period of a tariff band, in whole hours [from, to).
-type PanelTariffPeriod struct {
-	Band     TariffBand `json:"band"`
-	FromHour int        `json:"from_hour"`
-	ToHour   int        `json:"to_hour"`
 }
 
 // endregion

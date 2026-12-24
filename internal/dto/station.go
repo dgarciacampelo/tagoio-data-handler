@@ -43,6 +43,7 @@ type StationPage struct {
 	ConnectorID int             `json:"connector_id"` // Selected connector
 	Connectors  []ConnectorLink `json:"connectors"`   // Connector selector (empty for a single connector)
 	PollURL     string          `json:"poll_url"`     // GET it every few seconds for a new StationLive
+	Bands       []TariffPeriod  `json:"bands"`        // Weekday tariff periods (weekends and holidays: off-peak)
 	Live        StationLive     `json:"live"`
 }
 

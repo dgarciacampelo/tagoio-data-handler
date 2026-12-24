@@ -134,7 +134,7 @@ rates, the charging instructions and the legal terms. The live part refreshes ev
 				{/if}
 			</div>
 		{:else if tab === 'rates'}
-			<OperatorTab operator={live.operator} rates={live.rates} />
+			<OperatorTab operator={live.operator} rates={live.rates} bands={view.bands} />
 		{:else if tab === 'info'}
 			<ChargingInstructions />
 		{:else}
