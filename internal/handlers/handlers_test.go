@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -391,6 +392,14 @@ func TestFallbackRoutesStationPages(t *testing.T) {
 		app.Fallback(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want {
 			t.Errorf("GET %s = %d; want %d", path, rec.Code, want)
+		}
+	}
+}
+
+func TestStationQueryBoundsTheConnectors(t *testing.T) {
+	for noc, want := range map[string]int{"": 1, "x": 1, "-3": 1, "2": 2, "8": 8, "9": maxQueryConnectors} {
+		if q := parseStationQuery(url.Values{"noc": {noc}}); q.noc != want {
+			t.Errorf("noc=%q shows %d connectors; want %d", noc, q.noc, want)
 		}
 	}
 }

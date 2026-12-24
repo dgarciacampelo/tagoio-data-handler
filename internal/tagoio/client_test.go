@@ -3,10 +3,13 @@ package tagoio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,6 +82,20 @@ func TestDryRunSendsNoWrites(t *testing.T) {
 	}
 	if writes.Load() != 0 {
 		t.Fatalf("dry run sent %d writes", writes.Load())
+	}
+}
+
+func TestErrorsHoldNoQuery(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	c := NewClient(server.URL, "acc", false, quietLog())
+	server.Close() // Every request now fails, with an error of net/http that holds the URL
+
+	_, err := c.DeleteData(context.Background(), "t", DeleteFilter{Variable: "card_id", Group: "04A1B2C3D4"})
+	if err == nil || strings.Contains(err.Error(), "04A1B2C3D4") || !strings.Contains(err.Error(), "DELETE /data") {
+		t.Errorf("err = %v; want the method and path, without the card's ID", err)
+	}
+	if opErr := (*net.OpError)(nil); !errors.As(err, &opErr) {
+		t.Errorf("err = %#v; want the network error kept", err)
 	}
 }
 

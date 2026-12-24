@@ -87,13 +87,13 @@ func (s *Service) SaveCard(ctx context.Context, poolCode int, card Card) error {
 	})
 	for _, stale := range otherGroups(group, card.StoredGroups) {
 		if _, err := s.bucket.Delete(ctx, poolCode, CardVariable, stale, 0); err != nil {
-			return fmt.Errorf("poolactions: deleting the older records of card %s: %w", group, err)
+			return fmt.Errorf("poolactions: deleting the older records of a card: %w", err)
 		}
 	}
 	record := tagoio.DataInput{Variable: CardVariable, Value: cardID, Group: group,
 		Metadata: map[string]any{"alias": alias, "email": email, "cps": strings.Join(linked, ", ")}}
 	if err := s.bucket.Replace(ctx, poolCode, CardVariable, group, record); err != nil {
-		return fmt.Errorf("poolactions: storing card %s: %w", group, err)
+		return fmt.Errorf("poolactions: storing a card: %w", err)
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ func (s *Service) DeleteCard(ctx context.Context, poolCode int, id string, linke
 	group := strings.ToUpper(id)
 	for _, g := range append([]string{group}, otherGroups(group, storedGroups)...) {
 		if _, err := s.bucket.Delete(ctx, poolCode, CardVariable, g, 0); err != nil {
-			return fmt.Errorf("poolactions: deleting card %s: %w", group, err)
+			return fmt.Errorf("poolactions: deleting a card: %w", err)
 		}
 	}
 	return nil

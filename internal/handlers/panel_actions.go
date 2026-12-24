@@ -179,8 +179,17 @@ func (a *App) saveCard(w http.ResponseWriter, r *http.Request, pathID string) {
 		a.panelActionFailed(w, caller, "saving a card", err)
 		return
 	}
-	a.Log.Info("Panel: card saved", "pool_code", caller.poolCode, "card", strings.ToUpper(card.ID), "user_id", caller.claims.UserID, "created", pathID == "")
+	a.Log.Info("Panel: card saved", "pool_code", caller.poolCode, "card_ending", cardEnding(card.ID), "user_id", caller.claims.UserID, "created", pathID == "")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// cardEnding is what the log keeps of a card's ID, which identifies its holder and starts charges: its last characters.
+func cardEnding(id string) string {
+	const kept = 4
+	if len(id) <= kept {
+		return ""
+	}
+	return strings.ToUpper(id[len(id)-kept:])
 }
 
 // validCard checks a card request; it returns the card, or what is wrong with it.
@@ -237,7 +246,7 @@ func (a *App) PanelDeleteCardAPI(w http.ResponseWriter, r *http.Request) {
 		a.panelActionFailed(w, caller, "deleting a card", err)
 		return
 	}
-	a.Log.Info("Panel: card deleted", "pool_code", caller.poolCode, "card", cards[index].ID, "user_id", caller.claims.UserID)
+	a.Log.Info("Panel: card deleted", "pool_code", caller.poolCode, "card_ending", cardEnding(card.ID), "user_id", caller.claims.UserID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -29,13 +29,16 @@ type stationQuery struct {
 	forceParam  string // As received, kept in the refresh URL
 }
 
+// maxQueryConnectors bounds ?noc=: the page holds a link for each connector.
+const maxQueryConnectors = 8
+
 func parseStationQuery(values url.Values) stationQuery {
 	q := stationQuery{connectorID: 1, noc: 1, nocParam: values.Get("noc"), forceParam: values.Get("force-status")}
 	if cid, err := strconv.Atoi(values.Get("cid")); err == nil {
 		q.connectorID = cid
 	}
 	if noc, err := strconv.Atoi(q.nocParam); err == nil {
-		q.noc = max(1, noc)
+		q.noc = min(max(1, noc), maxQueryConnectors)
 	}
 	if status, ok := chargepoints.ParseStatus(q.forceParam); ok {
 		q.forceStatus = status

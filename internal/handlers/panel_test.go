@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -314,6 +315,28 @@ func TestPanelCards(t *testing.T) {
 	}
 	if records := h.tago.Records(labToken, "card_id"); len(records) != 0 {
 		t.Errorf("card records left: %v", records)
+	}
+}
+
+func TestPanelLogsKeepOnlyTheEndingOfACard(t *testing.T) {
+	h := newPanelHarness(t)
+	var written bytes.Buffer
+	h.app.Log = slog.New(slog.NewTextHandler(&written, nil))
+	session := h.session(t, "cpo-220001", labDevice)
+	cards := "/api/panel/" + labDevice + "/cards"
+
+	if w := h.do(http.MethodPost, cards, session, `{"id":"04a1b2c3d4","linked_stations":["ST1"]}`); w.Code != http.StatusNoContent {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if w := h.do(http.MethodDelete, cards+"/04A1B2C3D4", session, ""); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	log := written.String()
+	if strings.Contains(strings.ToUpper(log), "04A1B2C3D4") || strings.Count(log, "card_ending=C3D4") != 2 {
+		t.Errorf("log = %s; want only the last characters of the card, twice", log)
+	}
+	if ending := cardEnding("04a1"); ending != "" {
+		t.Errorf("cardEnding of a short ID = %q; want none, it would be the whole ID", ending)
 	}
 }
 
