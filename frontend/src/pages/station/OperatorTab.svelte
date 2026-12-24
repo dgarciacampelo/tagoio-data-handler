@@ -1,14 +1,16 @@
 <!--
 @component
-"CPO / Tarifas" tab: the operator of the station and its rates, with the note about the payment hold.
+"CPO / Tarifas" tab: the operator of the station and its rates, with the note about the payment hold and the diagram
+of the tariff hours.
 -->
 <script lang="ts">
-	import type { OperatorInfo, RatesInfo } from '$lib/contract.gen';
+	import type { OperatorInfo, RatesInfo, TariffPeriod } from '$lib/contract.gen';
 	import Icon from '$lib/components/Icon.svelte';
+	import TariffBandsChart from '$lib/components/TariffBandsChart.svelte';
 	import { formatUpTo } from '$lib/format';
 	import { m } from '$lib/paraglide/messages';
 
-	let { operator, rates }: { operator: OperatorInfo; rates: RatesInfo } = $props();
+	let { operator, rates, bands }: { operator: OperatorInfo; rates: RatesInfo; bands: TariffPeriod[] } = $props();
 
 	const row = 'flex justify-between items-center border-b border-outline-variant pb-2 gap-4';
 </script>
@@ -78,5 +80,10 @@
 				{m.station_rate_note_5()}
 			</p>
 		</div>
+
+		<section class="mt-md bg-surface-container-lowest border border-outline-variant rounded-xl p-lg">
+			<h2 class="font-headline-md text-on-surface mb-md">{m.bands_title()}</h2>
+			<TariffBandsChart periods={bands} />
+		</section>
 	</div>
 </div>

@@ -7,7 +7,8 @@ energy per band and its recent power.
 <script lang="ts">
 	import type { PanelLive, PanelLiveSession, PanelOverview } from '$lib/contract.gen';
 	import { m } from '$lib/paraglide/messages';
-	import { bandBackgrounds, bandLabels, formatEnergy, formatMoney, formatPower } from './panel';
+	import { bandBackgrounds, bandLabels } from '$lib/tariffBands';
+	import { formatEnergy, formatMoney, formatPower } from './panel';
 
 	interface Props {
 		overview: PanelOverview;

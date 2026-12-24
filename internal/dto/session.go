@@ -66,6 +66,13 @@ const (
 	TariffBandPeak    TariffBand = "peak"
 )
 
+// TariffPeriod is a weekday period of a tariff band, in whole hours [from, to).
+type TariffPeriod struct {
+	Band     TariffBand `json:"band"`
+	FromHour int        `json:"from_hour"`
+	ToHour   int        `json:"to_hour"`
+}
+
 // CostCheck compares the session cost the CSMS stored with the one its bands add up to (as the XLSX audit does). What
 // the card was charged is compared with that cost on the page, against the payment the CSMS returns.
 type CostCheck string

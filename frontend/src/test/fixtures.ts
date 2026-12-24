@@ -47,6 +47,14 @@ export function stationPage(live: StationLive = stationLive()): StationPage {
 		connector_id: 1,
 		connectors: [],
 		poll_url: '/api/station/12/EVC01?cid=1',
+		bands: [
+			{ band: 'off_peak', from_hour: 0, to_hour: 8 },
+			{ band: 'flat', from_hour: 8, to_hour: 10 },
+			{ band: 'peak', from_hour: 10, to_hour: 14 },
+			{ band: 'flat', from_hour: 14, to_hour: 18 },
+			{ band: 'peak', from_hour: 18, to_hour: 22 },
+			{ band: 'flat', from_hour: 22, to_hour: 24 }
+		],
 		live
 	};
 }

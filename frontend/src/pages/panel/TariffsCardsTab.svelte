@@ -8,8 +8,9 @@ deleted in place) on the left; the installation power, the rates and the diagram
 	import type { PanelCard, PanelCardRequest, PanelOverview, PanelRates } from '$lib/contract.gen';
 	import { m } from '$lib/paraglide/messages';
 	import type { PanelClient } from './client';
-	import { bandAt, bandFills, bandLabels, formatMoney, formatPower } from './panel';
+	import { formatMoney, formatPower } from './panel';
 	import { formatFixed } from '$lib/format';
+	import TariffBandsChart from '$lib/components/TariffBandsChart.svelte';
 
 	interface Props {
 		client: PanelClient;
@@ -132,25 +133,10 @@ deleted in place) on the left; the installation power, the rates and the diagram
 	}
 
 	const rateRows = [
-		{ key: 'off_peak', label: m.panel_band_off_peak, border: 'border-band-off-peak-strong' },
-		{ key: 'flat', label: m.panel_band_flat, border: 'border-band-flat-strong' },
-		{ key: 'peak', label: m.panel_band_peak, border: 'border-band-peak-strong' }
+		{ key: 'off_peak', label: m.band_off_peak, border: 'border-band-off-peak-strong' },
+		{ key: 'flat', label: m.band_flat, border: 'border-band-flat-strong' },
+		{ key: 'peak', label: m.band_peak, border: 'border-band-peak-strong' }
 	] as const;
-
-	// endregion
-
-	// region Tariff hours diagram
-
-	const chart = { left: 112, width: 400, row: 26 };
-	const hourWidth = chart.width / 24;
-	let nowHours = $state(new Date().getHours() + new Date().getMinutes() / 60);
-	$effect(() => {
-		const timer = setInterval(() => {
-			const d = new Date();
-			nowHours = d.getHours() + d.getMinutes() / 60;
-		}, 60000);
-		return () => clearInterval(timer);
-	});
 
 	// endregion
 </script>
@@ -357,36 +343,8 @@ deleted in place) on the left; the installation power, the rates and the diagram
 		</section>
 
 		<section class="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 space-y-2">
-			<h2 class="text-title-md font-semibold">{m.panel_bands_title()}</h2>
-			<svg viewBox="0 0 520 132" class="w-full h-auto" role="img" aria-label={m.panel_bands_title()}>
-				{#each [{ label: m.panel_bands_weekdays(), y: 18, weekday: true }, { label: m.panel_bands_weekends(), y: 62, weekday: false }] as row (row.y)}
-					<text x="0" y={row.y + 17} class="fill-on-surface-variant text-[11px]">{row.label}</text>
-					{#each Array.from({ length: 24 }, (_, h) => h) as hour (hour)}
-						<rect
-							x={chart.left + hour * hourWidth + 0.5}
-							y={row.y}
-							width={hourWidth - 1}
-							height={chart.row}
-							rx="2"
-							class={bandFills[row.weekday ? bandAt(overview.bands, hour) : 'off_peak']}
-						/>
-					{/each}
-				{/each}
-				{#each Array.from({ length: 13 }, (_, i) => i * 2) as hour (hour)}
-					<text x={chart.left + hour * hourWidth} y="112" text-anchor="middle" class="fill-on-surface-variant text-[10px] tabular-nums">{hour}</text>
-				{/each}
-				<line x1={chart.left + nowHours * hourWidth} x2={chart.left + nowHours * hourWidth} y1="10" y2="96" class="stroke-on-surface" stroke-width="2" />
-				<text x={chart.left + nowHours * hourWidth} y="128" text-anchor="middle" class="fill-on-surface text-[10px]">{m.panel_bands_now()}</text>
-			</svg>
-			<div class="flex flex-wrap gap-3 text-xs text-on-surface-variant">
-				{#each ['off_peak', 'flat', 'peak'] as const as band (band)}
-					<span class="inline-flex items-center gap-1">
-						<svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" class={bandFills[band]} /></svg>
-						{bandLabels[band]()}
-					</span>
-				{/each}
-			</div>
-			<p class="text-xs text-on-surface-variant">{m.panel_bands_note()}</p>
+			<h2 class="text-title-md font-semibold">{m.bands_title()}</h2>
+			<TariffBandsChart periods={overview.bands} />
 		</section>
 	</div>
 </div>

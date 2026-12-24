@@ -62,6 +62,7 @@ func (a *App) StationPage(w http.ResponseWriter, r *http.Request, poolCode int, 
 		PoolCode: poolCode, StationName: station, ConnectorID: q.connectorID,
 		Connectors: []dto.ConnectorLink{},
 		PollURL:    a.stationPollURL(poolCode, station, q),
+		Bands:      weekdayBands,
 		Live:       a.stationLive(r.Context(), poolCode, station, q),
 	}
 	if connectors > 1 {

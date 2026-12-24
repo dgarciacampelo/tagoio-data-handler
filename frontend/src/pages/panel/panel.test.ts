@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readEvents } from './client';
-import { bandAt, formatLocalDateTime, formatMinutes, formatPower, sectionOf, sinceText } from './panel';
+import { formatLocalDateTime, formatMinutes, formatPower, sectionOf, sinceText } from './panel';
 import { connectToTago, deviceOf, TagoError, type TagoSDK } from './tagoio';
 
 describe('panel helpers', () => {
@@ -25,15 +25,6 @@ describe('panel helpers', () => {
 		expect(sinceText('2026-11-23T09:45:00Z', now)).toBe('hace 15 min');
 		expect(sinceText('2026-11-23T07:00:00Z', now)).toBe('hace 3 h');
 		expect(sinceText('2026-11-20T10:00:00Z', now)).toBe('hace 3 días');
-	});
-
-	it('finds the band of an hour', () => {
-		const bands = [
-			{ band: 'off_peak' as const, from_hour: 0, to_hour: 8 },
-			{ band: 'peak' as const, from_hour: 8, to_hour: 24 }
-		];
-		expect(bandAt(bands, 7)).toBe('off_peak');
-		expect(bandAt(bands, 8)).toBe('peak');
 	});
 });
 

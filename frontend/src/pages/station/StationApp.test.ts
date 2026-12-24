@@ -36,6 +36,39 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+/** The fill classes of the hours of a chart row, from 0 to 23. */
+function hourFills(chart: Element | null, row: number): (string | null)[] {
+	return [...(chart?.querySelectorAll('rect') ?? [])].slice(row * 24, (row + 1) * 24).map((rect) => rect.getAttribute('class'));
+}
+
+describe('StationApp tariff hours', () => {
+	it('shows the diagram of the tariff hours under the rates', () => {
+		vi.setSystemTime(new Date('2026-12-24T11:00:00Z')); // 12:00 in the peninsula
+		render(StationApp, {});
+		const tab = [...document.querySelectorAll('nav button')].find((b) => textOf(b) === m.station_tab_rates());
+		(tab as HTMLButtonElement).click();
+		flushSync();
+
+		const chart = document.querySelector(`svg[aria-label="${m.bands_title()}"]`);
+		const weekdays = hourFills(chart, 0);
+		expect(weekdays).toHaveLength(24);
+		expect([7, 8, 10, 14, 18, 22].map((hour) => weekdays[hour])).toEqual([
+			'fill-band-off-peak-strong',
+			'fill-band-flat-strong',
+			'fill-band-peak-strong',
+			'fill-band-flat-strong',
+			'fill-band-peak-strong',
+			'fill-band-flat-strong'
+		]);
+		expect(new Set(hourFills(chart, 1))).toEqual(new Set(['fill-band-off-peak-strong']));
+		// The marker is halfway through the day
+		const bars = [...chart!.querySelectorAll('rect')].slice(0, 24);
+		const marker = Number(chart!.querySelector('line')?.getAttribute('x1'));
+		expect(marker).toBeCloseTo(Number(bars[12].getAttribute('x')) - 0.5);
+		expect(textOf(document.querySelector('main'))).toContain(m.bands_note());
+	});
+});
+
 describe('StationApp polling', () => {
 	it('shows the polled status when the answer is faster than the poll interval', async () => {
 		const fetch = stubFetch(() => ({ body: preparing, delay: 300 }));

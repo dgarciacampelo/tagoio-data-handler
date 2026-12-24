@@ -182,7 +182,7 @@ func (a *App) panelOverview(ctx context.Context, poolCode int) dto.PanelOverview
 
 // weekdayBands are the tariff periods of a weekday, as the CSMS bills them (neos-ocpp ENERGY_BAND_TIMES); weekends
 // and national holidays are off-peak all day.
-var weekdayBands = []dto.PanelTariffPeriod{
+var weekdayBands = []dto.TariffPeriod{
 	{Band: dto.TariffBandOffPeak, FromHour: 0, ToHour: 8},
 	{Band: dto.TariffBandFlat, FromHour: 8, ToHour: 10},
 	{Band: dto.TariffBandPeak, FromHour: 10, ToHour: 14},

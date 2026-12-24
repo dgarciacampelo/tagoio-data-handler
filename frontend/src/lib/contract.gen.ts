@@ -204,7 +204,7 @@ export interface PanelOverview {
   load_balancing_mode: string; // Label, e.g. "Dinámico normal"
   balancing_modes: string[]; // Every label, in order
   stations: string[]; // Station names, sorted
-  bands: PanelTariffPeriod[]; // Weekday tariff periods (weekends and holidays: off-peak)
+  bands: TariffPeriod[]; // Weekday tariff periods (weekends and holidays: off-peak)
 }
 /**
  * PanelCPO are the operator details.
@@ -226,14 +226,6 @@ export interface PanelRates {
   peak: number /* float64 */;
   vat_percent: number /* float64 */;
   withholding: number /* float64 */;
-}
-/**
- * PanelTariffPeriod is a weekday period of a tariff band, in whole hours [from, to).
- */
-export interface PanelTariffPeriod {
-  band: TariffBand;
-  from_hour: number /* int */;
-  to_hour: number /* int */;
 }
 /**
  * PanelConnection is the connection state of a station.
@@ -528,6 +520,14 @@ export const TariffBandFlat = "flat";
 export const TariffBandPeak = "peak";
 export type TariffBand = typeof TariffBandOffPeak | typeof TariffBandFlat | typeof TariffBandPeak;
 /**
+ * TariffPeriod is a weekday period of a tariff band, in whole hours [from, to).
+ */
+export interface TariffPeriod {
+  band: TariffBand;
+  from_hour: number /* int */;
+  to_hour: number /* int */;
+}
+/**
  * CostCheck compares the session cost the CSMS stored with the one its bands add up to (as the XLSX audit does). What
  * the card was charged is compared with that cost on the page, against the payment the CSMS returns.
  */
@@ -609,6 +609,7 @@ export interface StationPage {
   connector_id: number /* int */; // Selected connector
   connectors: ConnectorLink[]; // Connector selector (empty for a single connector)
   poll_url: string; // GET it every few seconds for a new StationLive
+  bands: TariffPeriod[]; // Weekday tariff periods (weekends and holidays: off-peak)
   live: StationLive;
 }
 /**
