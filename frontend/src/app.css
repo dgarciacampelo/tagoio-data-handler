@@ -55,6 +55,9 @@
 	--color-band-off-peak-strong: #2f9e6a;
 	--color-band-flat-strong: #e0a224;
 	--color-band-peak-strong: #d4513f;
+	/* The two figures of a chart that shows both: told apart also by the color blind, and over each other */
+	--color-chart-bar: #2f9e6a;
+	--color-chart-line: #1d4ed8;
 	/* endregion */
 
 	/* region Spacing

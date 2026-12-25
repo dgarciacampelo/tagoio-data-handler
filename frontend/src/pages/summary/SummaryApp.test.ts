@@ -132,6 +132,22 @@ describe('SummaryApp', () => {
 		expect(textOf(target.querySelector('[data-tooltip]'))).toBe('febrero de 2026: 12,34 €');
 	});
 
+	it('draws the energy and the charges together', async () => {
+		const { target } = await renderPage();
+		expect(target.querySelector('[data-line]')).toBeNull();
+
+		target.querySelector<HTMLButtonElement>('[data-metric="both"]')!.click();
+		flushSync();
+		expect(target.querySelectorAll('[data-bar]')).toHaveLength(2);
+		expect(target.querySelector('[data-line]')?.getAttribute('points')?.split(' ')).toHaveLength(2);
+		expect(target.querySelectorAll('[data-right-label]')).toHaveLength(5);
+		expect(textOf(target.querySelector('[data-legend]'))).toContain(m.summary_axis_right({ label: m.summary_charges() }));
+
+		target.querySelector('[data-slot="2026-01-01"]')!.dispatchEvent(new PointerEvent('pointerenter'));
+		flushSync();
+		expect(textOf(target.querySelector('[data-tooltip]'))).toBe('enero de 2026: 100 kWh · 10 recargas');
+	});
+
 	it('lists what is to be reviewed, with the money that was not collected', async () => {
 		const { target } = await renderPage();
 		const review = textOf(target.querySelector('[data-review]'));

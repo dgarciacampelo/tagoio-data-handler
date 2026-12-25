@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportStep } from '$lib/contract.gen';
 import { m } from '$lib/paraglide/messages';
-import { CHART, barGeometry, changeText, formatCount, formatEuros, formatKWh, initialRange, presets, stepName, stepTick } from './summary';
+import { CHART, chartGeometry, changeText, formatCount, formatEuros, formatKWh, initialRange, presets, stepName, stepTick } from './summary';
 
 function step(start: string, energy: number, charges = 0, collected = 0): ReportStep {
 	return { start, totals: { charges, attempts: 0, energy, value: 0, collected } };
@@ -49,25 +49,36 @@ it('says how a figure changed, and when it cannot be compared', () => {
 
 describe('the bars', () => {
 	it('share a scale from zero and stay inside the plot', () => {
-		const { bars, gridlines } = barGeometry([step('2026-01-01', 5_000_000), step('2026-02-01', 0), step('2026-03-01', 10_000_000)], 'energy', true);
+		const { bars, gridlines } = chartGeometry([step('2026-01-01', 5_000_000), step('2026-02-01', 0), step('2026-03-01', 10_000_000)], 'energy', true);
 
 		const base = CHART.height - CHART.bottom;
 		expect(bars.map((b) => Math.round(b.height * 100) / 100)).toEqual([bars[2].height / 2, 0, bars[2].height].map((h) => Math.round(h * 100) / 100));
 		expect(bars[2].y).toBeGreaterThanOrEqual(CHART.top);
 		expect(bars[2].y + bars[2].height).toBeCloseTo(base);
-		expect(gridlines[0]).toEqual({ y: base, label: '0' });
+		expect(gridlines[0]).toEqual({ y: base, label: '0', rightLabel: '' });
 		expect(gridlines.at(-1)?.y).toBeCloseTo(CHART.top);
 	});
 
 	it('have no fractional charges in the scale, nor an empty one', () => {
-		expect(barGeometry([step('2026-01-01', 0, 2)], 'charges', true).gridlines.map((l) => l.label)).toEqual(['0', '1', '2', '3', '4']);
-		expect(barGeometry([step('2026-01-01', 0)], 'collected', true).bars[0].height).toBe(0);
-		expect(barGeometry([], 'energy', true).bars).toEqual([]);
+		expect(chartGeometry([step('2026-01-01', 0, 2)], 'charges', true).gridlines.map((l) => l.label)).toEqual(['0', '1', '2', '3', '4']);
+		expect(chartGeometry([step('2026-01-01', 0)], 'collected', true).bars[0].height).toBe(0);
+		expect(chartGeometry([], 'energy', true).bars).toEqual([]);
+	});
+
+	it('share the gridlines with a line of its own scale, over their middle', () => {
+		const steps = [step('2026-01-01', 5_000_000, 90), step('2026-02-01', 10_000_000, 30)];
+		const { bars, line, gridlines, plotRight } = chartGeometry(steps, 'energy', true, 'charges');
+
+		expect(gridlines.map((l) => l.rightLabel)).toEqual(['0', '25', '50', '75', '100']);
+		expect(line!.points.map((p) => p.x)).toEqual(bars.map((b) => b.barX + b.width / 2));
+		expect(line!.points[0].y).toBeLessThan(line!.points[1].y); // More charges, with less energy
+		expect(plotRight).toBeLessThan(CHART.width - CHART.right);
+		expect(chartGeometry(steps, 'energy', true).line).toBeUndefined();
 	});
 
 	it('label only what fits', () => {
 		const days = Array.from({ length: 62 }, (_, i) => step(new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10), 1000));
-		const labels = barGeometry(days, 'energy', false).bars.filter((b) => b.tick);
+		const labels = chartGeometry(days, 'energy', false).bars.filter((b) => b.tick);
 		expect(labels.length).toBeLessThanOrEqual(19);
 		expect(labels[0].tick).toBe('1/7');
 	});

@@ -28,7 +28,7 @@ GET /api/admin/reports/summary.
 		initialRange,
 		motiveLabel,
 		presets,
-		type Metric,
+		type ChartView,
 		type Range
 	} from './summary';
 
@@ -44,8 +44,15 @@ GET /api/admin/reports/summary.
 	let shown = $state.raw<Range>(initial); // The period of the result, which the fields can be ahead of
 	let loading = $state(false);
 	let error = $state('');
-	let metric = $state<Metric>('energy');
+	let chartView = $state<ChartView>('energy');
 	let request = 0; // The last one asked: an older answer that arrives later is ignored
+
+	const chartViews: { key: ChartView; label: () => string }[] = [
+		{ key: 'energy', label: METRICS.energy.label },
+		{ key: 'charges', label: METRICS.charges.label },
+		{ key: 'both', label: m.summary_both },
+		{ key: 'collected', label: METRICS.collected.label }
+	];
 
 	const queryOf = (range: Range) => new URLSearchParams({ from: range.from, to: range.to }).toString();
 	const uncollected = $derived(
@@ -261,22 +268,22 @@ GET /api/admin/reports/summary.
 
 					<section class="{cardClass} p-4 mb-8">
 						<div class="flex flex-wrap justify-between gap-3 mb-3">
-							<h2 class="text-title-md font-bold">{result.monthly ? m.summary_evolution_month() : m.summary_evolution_day()}{METRICS[metric].unit ? ` (${METRICS[metric].unit})` : ''}</h2>
-							<div class="flex gap-2">
-								{#each Object.entries(METRICS) as [key, option] (key)}
+							<h2 class="text-title-md font-bold">{result.monthly ? m.summary_evolution_month() : m.summary_evolution_day()}{chartView !== 'both' && METRICS[chartView].unit ? ` (${METRICS[chartView].unit})` : ''}</h2>
+							<div class="flex flex-wrap gap-2">
+								{#each chartViews as option (option.key)}
 									<button
 										type="button"
-										aria-pressed={metric === key}
-										onclick={() => (metric = key as Metric)}
-										class="px-3 py-1 rounded-full border text-label-sm {metric === key
+										aria-pressed={chartView === option.key}
+										onclick={() => (chartView = option.key)}
+										class="px-3 py-1 rounded-full border text-label-sm {chartView === option.key
 											? 'bg-primary text-on-primary border-primary'
 											: 'border-outline-variant hover:bg-surface-container-low'}"
-										data-metric={key}>{option.label()}</button
+										data-metric={option.key}>{option.label()}</button
 									>
 								{/each}
 							</div>
 						</div>
-						<BarChart steps={result.steps} {metric} monthly={result.monthly} />
+						<BarChart steps={result.steps} view={chartView} monthly={result.monthly} />
 					</section>
 
 					{#if poolCode}
