@@ -19,7 +19,7 @@ import (
 
 const (
 	paymentsPageTitle = "Velo Energy - Pagos"
-	paymentsMaxDays   = 366  // Widest range of one request
+	maxRangeDays      = 366  // Widest range of one request
 	paymentsLimit     = 2000 // The most the CSMS serves at once
 	dateLayout        = "2006-01-02"
 )
@@ -73,31 +73,43 @@ func (a *App) PaymentsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// paymentsQuery reads from, to (Europe/Madrid days, both included) and the optional pool_code.
+// paymentsQuery reads the range of days and the pool of the payments asked.
 func (a *App) paymentsQuery(w http.ResponseWriter, values url.Values) (csms.PaymentsQuery, bool) {
+	days, ok := a.dayRange(w, values)
+	return csms.PaymentsQuery{Since: days.Since, Until: days.Until, PoolCode: days.PoolCode, Limit: paymentsLimit}, ok
+}
+
+// dayRange is a range of days, from Since to just before Until, and a pool (0: every pool).
+type dayRange struct {
+	Since, Until time.Time
+	PoolCode     int
+}
+
+// dayRange reads from, to (Europe/Madrid days, both included) and the optional pool_code.
+func (a *App) dayRange(w http.ResponseWriter, values url.Values) (dayRange, bool) {
 	location := a.location()
 	from, errFrom := time.ParseInLocation(dateLayout, values.Get("from"), location)
 	to, errTo := time.ParseInLocation(dateLayout, values.Get("to"), location)
 	if errFrom != nil || errTo != nil {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "from and to must be dates (2006-01-02)")
-		return csms.PaymentsQuery{}, false
+		return dayRange{}, false
 	}
 	until := to.AddDate(0, 0, 1) // Midnight after the last day, whatever the DST change
-	if !from.Before(until) || until.Sub(from) > paymentsMaxDays*24*time.Hour+time.Hour {
+	if !from.Before(until) || until.Sub(from) > maxRangeDays*24*time.Hour+time.Hour {
 		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "from must not be after to, nor a year before it")
-		return csms.PaymentsQuery{}, false
+		return dayRange{}, false
 	}
 
-	query := csms.PaymentsQuery{Since: from, Until: until, Limit: paymentsLimit}
+	days := dayRange{Since: from, Until: until}
 	if raw := values.Get("pool_code"); raw != "" {
 		poolCode, err := strconv.Atoi(raw)
 		if err != nil || poolCode <= 0 {
 			writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "pool_code must be a pool code")
-			return csms.PaymentsQuery{}, false
+			return dayRange{}, false
 		}
-		query.PoolCode = poolCode
+		days.PoolCode = poolCode
 	}
-	return query, true
+	return days, true
 }
 
 // csmsSources returns the host of the CSMS that answered and those of the ones asked before it, logging why each of

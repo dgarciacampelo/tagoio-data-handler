@@ -38,6 +38,7 @@ type Deps struct {
 	Provisioning *provisioning.Service
 	Maintenance  *maintenance.Service
 	CSMS         *csms.Client // Payment history; never nil in production, may be unconfigured
+	Presence     Presence     // Checks the stations' connection with the CSMS; nil without CSMS_URLS
 	Inspect      *inspect.Service
 	UI           *webui.Renderer
 

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite" // Pure Go SQLite driver (no CGO), registered as "sqlite"
 )
@@ -42,6 +43,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := s.reconcileOutages(ctx, time.Now()); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -60,6 +65,7 @@ var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migrateSessionStopMotive,
 	migrateJobRuns,
 	migrateStationConnections,
+	migrateOutages,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -259,7 +265,7 @@ func tableColumns(ctx context.Context, tx *sql.Tx, table string) (map[string]boo
 
 // backupTables are the tables whose changes call for a new backup. The connector statuses change all the time and
 // are rebuilt by the stations themselves, and the telemetry is only kept for the audits, so neither triggers one.
-var backupTables = []string{"tagoio_device", "station_config", "charging_session_history"}
+var backupTables = []string{"tagoio_device", "station_config", "charging_session_history", "station_outage"}
 
 // Modification flag values of the backup tables.
 const (

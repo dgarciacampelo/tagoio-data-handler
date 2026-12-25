@@ -167,6 +167,103 @@ export interface AuditCardAliasResult {
 }
 
 //////////
+// source: outages.go
+
+/**
+ * StationsPage is the view model of the stations page.
+ */
+export interface StationsPage {
+  today: string; // Europe/Madrid, "2006-01-02": the default range ends today
+  now: string; // RFC 3339: when the lists below were read
+  recorded_since: string; // RFC 3339: nothing is known of the outages before
+  check: ConnectionCheck; // Whether the stations shown as connected really are
+  checked_at: string | null; // RFC 3339: the last check; null: none since the service started
+  stations: number /* int */; // Known stations, without the test pool's
+  offline: OfflineStation[]; // The longest offline first; those of unknown start, before
+  faults: FaultedConnector[]; // Of the stations that are connected
+  pools: PoolOption[];
+}
+/**
+ * ConnectionCheck says how far the connections shown can be trusted: every minute they are compared with the stations the
+ * CSMS have connected.
+ */
+export const ConnectionCheckDone = "done"; // Compared a few minutes ago at most
+export const ConnectionCheckStale = "stale"; // Not lately: a CSMS doesn't answer, or the service has just started
+export const ConnectionCheckDisabled = "disabled"; // CSMS_URLS isn't set
+export type ConnectionCheck = typeof ConnectionCheckDone | typeof ConnectionCheckStale | typeof ConnectionCheckDisabled;
+/**
+ * PoolOption is an option of a pool filter. CPOName is empty until the pool's configuration is loaded.
+ */
+export interface PoolOption {
+  pool_code: number /* int */;
+  cpo_name: string;
+}
+/**
+ * OfflineStation is a station that isn't connected to its CSMS.
+ */
+export interface OfflineStation {
+  pool_code: number /* int */;
+  cpo_name: string;
+  station_name: string;
+  since: string | null; // RFC 3339; null: before the outages were recorded
+  after_restart: boolean; // It didn't come back after its CSMS restarted
+}
+/**
+ * FaultedConnector is a connector (0: the station itself) that reports a fault.
+ */
+export interface FaultedConnector {
+  pool_code: number /* int */;
+  cpo_name: string;
+  station_name: string;
+  connector_id: number /* int */;
+  error_code: string; // OCPP
+  since: string; // RFC 3339
+  since_before: boolean; // It started before Since, when it was first recorded
+}
+/**
+ * OutagesResult is the answer of GET /api/admin/outages?from=2006-01-02&to=2006-01-02[&pool_code=221006]: the outages
+ * going on at some time of those days (Europe/Madrid), by station, the longest disconnected first.
+ */
+export interface OutagesResult {
+  stations: StationOutages[];
+  short_minutes: number /* int */; // Shorter outages are only counted
+  restart_minutes: number /* int */; // Also those shorter than this after a CSMS restart
+}
+/**
+ * StationOutages are the outages of a station over a period.
+ */
+export interface StationOutages {
+  pool_code: number /* int */;
+  cpo_name: string;
+  station_name: string;
+  outages: OutageRecord[]; // The newest first, without the ones only counted
+  offline_count: number /* int */; // Disconnections in Outages
+  offline_seconds: number /* int64 */; // Their time within the period
+  fault_count: number /* int */; // Faults in Outages
+  short_count: number /* int */; // Outages too short to list
+  restart_count: number /* int */; // Disconnections put down to a CSMS restart, not listed
+}
+/**
+ * OutageKind is what an outage is.
+ */
+export const OutageKindOffline = "OFFLINE"; // The station wasn't connected
+export const OutageKindFaulted = "FAULTED"; // A connector reported a fault
+export type OutageKind = typeof OutageKindOffline | typeof OutageKindFaulted;
+/**
+ * OutageRecord is an outage of a station, with its whole duration even when part of it is out of the period.
+ */
+export interface OutageRecord {
+  kind: OutageKind;
+  connector_id: number /* int */; // Of a fault (0: the station itself)
+  start: string; // RFC 3339
+  start_before: boolean; // It started before Start, when it was first recorded
+  end: string | null; // null: it goes on
+  seconds: number /* int64 */;
+  error_code: string;
+  after_restart: boolean;
+}
+
+//////////
 // source: panel.go
 
 /**
