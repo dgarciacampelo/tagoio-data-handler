@@ -116,6 +116,10 @@ type StatusUpdate struct {
 
 	PoolCode    int    `json:"-"` // From the URL
 	StationName string `json:"-"`
+
+	// Set for a disconnection that no one reported (DisconnectAbsent).
+	cause     string    // store.CauseUnreported or store.CauseCSMSRestart
+	droppedAt time.Time // When the station dropped; zero: now
 }
 
 // ConnectorState is the live state of a connector, returned to the CSMS after a status update.

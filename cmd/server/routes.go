@@ -62,6 +62,7 @@ func (app *application) routes() http.Handler {
 	mux.Handle("GET /emsp-dashboard/audits", adminPage(h.AuditsPage))
 	mux.Handle("GET /emsp-dashboard/audits/{pool_code}", adminPage(h.AuditsPage))
 	mux.Handle("GET /emsp-dashboard/poster/{pool_code}/{station_name}", adminPage(h.PosterPage))
+	mux.Handle("GET /emsp-dashboard/stations", adminPage(h.StationsPage))
 	mux.Handle("GET /emsp-dashboard/payter", adminPage(h.PayterPage))
 	mux.Handle("GET /emsp-dashboard/payments", adminPage(h.PaymentsPage))
 	mux.Handle("GET /emsp-dashboard/sessions/{transaction_id}", adminPage(h.SessionByTransactionPage))
@@ -75,6 +76,7 @@ func (app *application) routes() http.Handler {
 	mux.Handle("GET /api/admin/database/snapshot", adminAPI(h.DatabaseSnapshotAPI))
 	mux.Handle("PUT /api/admin/payter-terminals/{serial_number}", adminAPI(h.SavePayterTerminalAPI))
 	mux.Handle("DELETE /api/admin/payter-terminals/{serial_number}", adminAPI(h.DeactivatePayterTerminalAPI))
+	mux.Handle("GET /api/admin/outages", adminAPI(h.OutagesAPI))
 	mux.Handle("GET /api/admin/payments", adminAPI(h.PaymentsAPI))
 	mux.Handle("GET /api/admin/sessions/{pool_code}/{station_name}/{connector_id}/{transaction_id}/payments", adminAPI(h.SessionPaymentsAPI))
 	// endregion

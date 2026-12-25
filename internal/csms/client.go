@@ -156,39 +156,38 @@ type Station struct {
 	StationName string `json:"station_name"`
 }
 
-// Connections are the stations connected to the CSMS instances.
-type Connections struct {
+// Instance is a running CSMS and the stations connected to it.
+type Instance struct {
+	Source   string        // Base URL
+	Uptime   time.Duration // Its stations take a while to come back after it starts
 	Stations []Station
-	Uptime   time.Duration // Of the CSMS that started last: the stations take a while to come back to it
 }
 
-// Connections returns the stations connected to any CSMS. It fails when one of them doesn't answer: a station missing
+// Connections returns every CSMS with the stations connected to it. It fails when one of them doesn't answer: a station missing
 // from the others could be connected to it.
 //
 // ! Wire contract: neos-ocpp answers GET /api/stations in webserver/stations_api.py.
-func (c *Client) Connections(ctx context.Context) (Connections, error) {
+func (c *Client) Connections(ctx context.Context) ([]Instance, error) {
 	if !c.Configured() {
-		return Connections{}, ErrNotConfigured
+		return nil, ErrNotConfigured
 	}
-	var result Connections
-	for i, base := range c.urls {
+	instances := make([]Instance, 0, len(c.urls))
+	for _, base := range c.urls {
 		var answer struct {
 			UptimeSeconds *float64  `json:"uptime_seconds"`
 			Stations      []Station `json:"stations"`
 		}
 		if err := c.get(ctx, base+"/api/stations", &answer); err != nil {
-			return Connections{}, fmt.Errorf("%s: %w", base, err)
+			return nil, fmt.Errorf("%s: %w", base, err)
 		}
 		if answer.UptimeSeconds == nil || answer.Stations == nil {
-			return Connections{}, fmt.Errorf("%s: the answer has no uptime_seconds or no stations", base)
+			return nil, fmt.Errorf("%s: the answer has no uptime_seconds or no stations", base)
 		}
-		uptime := time.Duration(*answer.UptimeSeconds * float64(time.Second))
-		if i == 0 || uptime < result.Uptime {
-			result.Uptime = uptime
-		}
-		result.Stations = append(result.Stations, answer.Stations...)
+		instances = append(instances, Instance{
+			Source: base, Uptime: time.Duration(*answer.UptimeSeconds * float64(time.Second)), Stations: answer.Stations,
+		})
 	}
-	return result, nil
+	return instances, nil
 }
 
 // get reads a JSON answer of a CSMS into out. A rejected query (HTTP 400) is an ErrBadQuery.

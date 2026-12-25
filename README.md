@@ -10,8 +10,9 @@ Go with Svelte 5 pages.
 - **CSMS → TagoIO.** The CSMS reports connector statuses and charging sessions; the service keeps the live state,
   stores the session history (for the audits), and writes the pool dashboards in each pool's TagoIO bucket.
 - **Pages.** The public station page drivers open from the QR code of a station (status, payment link form, rates,
-  instructions, terms), and the admin pages: eMSP dashboard with the QR posters, the session audits with their
-  XLSX export, and the Payter terminals (sent to the Payter CSMS as `manage_payter_terminal` events).
+  instructions, terms), and the admin pages: eMSP dashboard with the QR posters, the stations that don't answer with
+  the history of outages, the session audits with their XLSX export, and the Payter terminals (sent to the Payter CSMS
+  as `manage_payter_terminal` events).
 - **Housekeeping.** Keeps the TagoIO buckets below their record limit, purges old telemetry and backs the database
   up, for another server to collect. A daily job whose time a restart skipped runs once at startup, up to 10 minutes
   late.
@@ -29,7 +30,7 @@ internal/
   chargepoints           Connector statuses (with the under-voltage quarantine) and charging sessions
   bucket                 A pool's TagoIO bucket by pool code (device-full recovery, validation toasts, cleanup)
   devices                Pool -> TagoIO device and token registry
-  presence               Asks the CSMS which stations are connected, and puts the others offline
+  presence               Asks the CSMS which stations are connected, and corrects the ones that show otherwise
   pools                  Pool configuration cache (operator, rates, pre-authorization) and CSMS pool setup
   provisioning           CPO sign-up: pool device, and a new TagoIO user or the existing one of the email
   inspect                Read-only TagoIO inspection: devices, run users, per-pool consistency report
@@ -67,9 +68,20 @@ network). Without `CSMS_URLS` the page says it isn't configured. The rows carry 
 
 It also asks every CSMS in `CSMS_URLS` once a minute which stations it has connected (`GET /api/stations`, same
 credentials), and puts offline the ones that none has (`internal/presence`): the CSMS reports a station that drops, but
-not one that was connected when the CSMS restarted and never came back. Nothing changes when a CSMS doesn't answer,
+not one that was connected when the CSMS restarted and never came back. None is put offline when a CSMS doesn't answer,
 restarted less than 5 minutes ago, or when more CSMS than those in `CSMS_URLS` are on the event stream. So `CSMS_URLS`
-must list every CSMS.
+must list every CSMS. A connected station that shows as offline is put online, with its connectors unavailable until
+they report.
+
+The stations page (`/emsp-dashboard/stations`, API `GET /api/admin/outages?from=&to=[&pool_code=]`, Europe/Madrid days)
+shows the outages: disconnections and connector faults, recorded in `station_outage` since the first start with
+migration 7. They are written together with the state they come from (`internal/store/outages.go`), so nothing is
+recorded while this service is down, and the time a CSMS is down isn't an outage of its stations. The page warns when
+the stations haven't been compared with the CSMS for 10 minutes. At every start the open outages are matched with the
+stored state, in case an older version ran in between. A station that isn't back 5 minutes after its CSMS restarted is
+offline since the restart and marked as such; those outages count as the station's only when they last over 90 minutes.
+Outages under 5 minutes are only counted. `TEST_POOL_CODE` leaves the pool of the test laboratory out of the page, not
+out of the record.
 
 All of them use HTTP Basic with `APP_DEFAULT_USER` / `APP_DEFAULT_TOKEN`. The admin pages use a login form and a
 signed session cookie (`APP_ADMIN_USER` / `APP_ADMIN_TOKEN`, `DASHBOARD_SECRET_TOKEN`).

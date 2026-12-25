@@ -154,8 +154,11 @@ func run(logger *slog.Logger) error {
 
 	startWorker(stations.Run)
 	startWorker(broker.RunSummaries)
+	var stationPresence handlers.Presence // Nil without CSMS to ask
 	if csmsClient.Configured() {
-		startWorker(presence.New(csmsClient, len(cfg.CSMSURLs), broker.Subscribers, stations, logger).Run)
+		checker := presence.New(csmsClient, len(cfg.CSMSURLs), broker.Subscribers, stations, logger)
+		stationPresence = checker
+		startWorker(checker.Run)
 	}
 	startWorker(func(ctx context.Context) { poolConfigs.LoadAll(ctx, registry.PoolCodes()) })
 
@@ -185,7 +188,7 @@ func run(logger *slog.Logger) error {
 		handlers: handlers.New(handlers.Deps{
 			Log: logger, Config: cfg, Store: db, Broker: broker, ChargePoints: stations, Pools: poolConfigs,
 			Devices: registry, Bucket: buckets, Provisioning: provisioner, Maintenance: upkeep, UI: ui, Jobs: ctx,
-			CSMS: csmsClient, Inspect: inspect.New(tago, registry, stations, logger),
+			CSMS: csmsClient, Presence: stationPresence, Inspect: inspect.New(tago, registry, stations, logger),
 			Actions:   poolactions.New(buckets, poolConfigs, broker, logger),
 			PanelAuth: panelauth.New(tago, cfg.TagoRunURL, cfg.CookieSecret, logger),
 			PanelData: buckets,

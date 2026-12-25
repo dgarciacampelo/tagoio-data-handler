@@ -73,6 +73,8 @@ type Config struct {
 	// (CSMS_URLS, comma separated, optional). Both share one database, so the first that answers is enough.
 	CSMSURLs []string
 
+	TestPoolCode int // Pool of the test laboratory, left out of the stations page (TEST_POOL_CODE, optional; 0: none)
+
 	ServiceAPI   Credentials // HTTP Basic for the machine endpoints (CSMS, notification service)
 	Admin        Credentials // Admin dashboards login
 	CookieSecret []byte      // HMAC key of the admin session cookie (DASHBOARD_SECRET_TOKEN)
@@ -121,6 +123,7 @@ func Load() (*Config, error) {
 		BackupsToKeep: r.optionalInt("BACKUPS_TO_KEEP", 30),
 		ShortLinkURL:  strings.TrimSuffix(r.required("SHORT_LINK_URL"), "/"),
 		CSMSURLs:      r.optionalURLList("CSMS_URLS"),
+		TestPoolCode:  r.optionalInt("TEST_POOL_CODE", 0),
 		ServiceAPI:    Credentials{User: r.required("APP_DEFAULT_USER"), Secret: r.required("APP_DEFAULT_TOKEN")},
 		Admin:         Credentials{User: r.required("APP_ADMIN_USER"), Secret: r.required("APP_ADMIN_TOKEN")},
 		CookieSecret:  []byte(r.required("DASHBOARD_SECRET_TOKEN")),

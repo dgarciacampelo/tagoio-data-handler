@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -159,17 +160,18 @@ func stationsServer(t *testing.T, status int, body string) string {
 	return srv.URL
 }
 
-func TestConnectionsJoinTheStationsOfEveryCSMS(t *testing.T) {
+func TestConnectionsListEveryCSMSWithItsStations(t *testing.T) {
 	first := stationsServer(t, http.StatusOK, `{"uptime_seconds": 3600.5, "stations": [{"pool_code": 221018, "station_name": "P1"}]}`)
 	second := stationsServer(t, http.StatusOK, `{"uptime_seconds": 42, "stations": [{"pool_code": 221006, "station_name": "ST1"}]}`)
 
 	got, err := New([]string{first, second}, creds, nil).Connections(context.Background())
 
-	if err != nil || got.Uptime != 42*time.Second {
-		t.Fatalf("Connections = %+v, %v; want the uptime of the CSMS that started last", got, err)
+	want := []Instance{
+		{Source: first, Uptime: 3600500 * time.Millisecond, Stations: []Station{{221018, "P1"}}},
+		{Source: second, Uptime: 42 * time.Second, Stations: []Station{{221006, "ST1"}}},
 	}
-	if len(got.Stations) != 2 || got.Stations[0] != (Station{221018, "P1"}) || got.Stations[1] != (Station{221006, "ST1"}) {
-		t.Fatalf("stations %+v; want those of both", got.Stations)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Connections = %+v, %v; want %+v", got, err, want)
 	}
 }
 

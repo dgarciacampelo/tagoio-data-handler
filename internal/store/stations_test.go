@@ -23,7 +23,7 @@ func TestStationConnectionsMigrationTakesTheStateOfTheStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`DROP TABLE station_connection;
+	_, err = db.Exec(`DROP TABLE station_connection; DROP TABLE station_outage; DROP TABLE outage_recording;
 		INSERT INTO connector_status (pool_code, station_name, connector_id, charge_point_status)
 		VALUES (1, 'OFF', 0, 'Unavailable'), (1, 'OFF', 1, 'Unavailable'), (1, 'HALF', 0, 'Available'),
 			(1, 'HALF', 1, 'Unavailable'), (2, 'BUSY', 1, 'Charging');
@@ -86,7 +86,7 @@ func TestStationConnectionKeepsWhenItsStateStarted(t *testing.T) {
 	upsert("Offline", start.Add(2*time.Hour), true)
 	want("Offline", start.Add(2*time.Hour), true)
 
-	if _, err := s.DeleteStation(ctx, 1, "ST1"); err != nil {
+	if _, err := s.DeleteStation(ctx, 1, "ST1", start.Add(3*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if connections, err := s.StationConnections(ctx); err != nil || len(connections) != 0 {
