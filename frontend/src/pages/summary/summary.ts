@@ -1,7 +1,7 @@
 // Logic of the summary page: the periods to choose from, how the figures and their change are written, and the geometry of
 // the bars.
 
-import type { ChargeIssue, ChargeKind, ReportStep, ReportTotals, StationConnection } from '$lib/contract.gen';
+import type { ChargeIssue, ChargeKind, ReportStep, StationConnection } from '$lib/contract.gen';
 import { formatFixed, formatUpTo } from '$lib/format';
 import { m } from '$lib/paraglide/messages';
 import { decimals, niceMax } from '../session/chart';
@@ -44,6 +44,9 @@ export function initialRange(search: string, today: string): Range {
 
 /** The figures of the totals that the page draws. */
 export type Metric = 'energy' | 'charges' | 'collected';
+
+/** What the chart shows: a figure, or the energy as bars with the charges as a line. */
+export type ChartView = Metric | 'both';
 
 const count = new Intl.NumberFormat('es-ES', { useGrouping: true });
 
@@ -144,11 +147,12 @@ export function stepTick(start: string, index: number, monthly: boolean): string
 // region Bars
 
 export const CHART = { width: 960, height: 260, left: 64, right: 8, top: 12, bottom: 28 };
-const PLOT_W = CHART.width - CHART.left - CHART.right;
 const PLOT_H = CHART.height - CHART.top - CHART.bottom;
+const RIGHT_SCALE = 56; // Room for the labels of a second scale
 const GRID_LINES = 4;
 const MAX_BAR = 40;
 const MIN_LABEL = 46; // Room for a label under a bar
+const MIN_POINT = 20; // Room for a point of the line
 
 export interface Bar {
 	x: number; // Of its slot, which is what the pointer hits
@@ -161,13 +165,25 @@ export interface Bar {
 	tick: string; // '' when there is no room
 }
 
-/** The bars and the gridlines of a figure over the steps. */
-export function barGeometry(steps: ReportStep[], metric: Metric, monthly: boolean) {
-	const scale = metric === 'energy' ? 1000 : metric === 'collected' ? 100 : 1; // To kWh, € or charges
-	const values = steps.map((s) => s.totals[metric as keyof ReportTotals] / scale);
+/** The values of a figure over the steps, in the unit of its axis, with the top of a scale from zero that fits them. */
+function scaleOf(steps: ReportStep[], metric: Metric) {
+	const unit = metric === 'energy' ? 1000 : metric === 'collected' ? 100 : 1; // To kWh, € or charges
+	const values = steps.map((s) => s.totals[metric] / unit);
 	const highest = niceMax(Math.max(0, ...values));
-	const top = metric === 'charges' ? Math.max(highest, GRID_LINES) : highest;
-	const slot = PLOT_W / Math.max(steps.length, 1);
+	// There are no fractions of a charge in the gridlines
+	return { values, top: metric === 'charges' ? Math.ceil(highest / GRID_LINES) * GRID_LINES : highest };
+}
+
+function gridLabel(line: number, top: number): string {
+	const step = top / GRID_LINES;
+	return step >= 1 && Number.isInteger(step) ? count.format(line * step) : formatFixed(line * step, decimals(step));
+}
+
+/** The bars of a figure over the steps and, over them, the line of another one with its own scale on the right. */
+export function chartGeometry(steps: ReportStep[], metric: Metric, monthly: boolean, lineMetric?: Metric) {
+	const { values, top } = scaleOf(steps, metric);
+	const plotRight = CHART.width - (lineMetric ? RIGHT_SCALE : CHART.right);
+	const slot = (plotRight - CHART.left) / Math.max(steps.length, 1);
 	const width = Math.min(MAX_BAR, Math.max(slot - 2, 1));
 	const every = Math.ceil(MIN_LABEL / slot);
 	const bars: Bar[] = steps.map((step, i) => {
@@ -179,12 +195,18 @@ export function barGeometry(steps: ReportStep[], metric: Metric, monthly: boolea
 		const path = `M${barX},${y + height}V${y + r}Q${barX},${y} ${barX + r},${y}H${barX + width - r}Q${barX + width},${y} ${barX + width},${y + r}V${y + height}Z`;
 		return { x, slot, barX, width, y, height, path, tick: i % every === 0 ? stepTick(step.start, i, monthly) : '' };
 	});
-	const step = top / GRID_LINES;
+
+	const second = lineMetric && scaleOf(steps, lineMetric);
+	const line = second && {
+		points: second.values.map((value, i) => ({ x: CHART.left + (i + 0.5) * slot, y: CHART.top + PLOT_H - (value / second.top) * PLOT_H })),
+		showPoints: slot >= MIN_POINT || steps.length === 1
+	};
 	const gridlines = Array.from({ length: GRID_LINES + 1 }, (_, i) => ({
 		y: CHART.top + PLOT_H - (i / GRID_LINES) * PLOT_H,
-		label: step >= 1 ? count.format(i * step) : formatFixed(i * step, decimals(step))
+		label: gridLabel(i, top),
+		rightLabel: second ? gridLabel(i, second.top) : ''
 	}));
-	return { bars, gridlines };
+	return { bars, line, gridlines, plotRight };
 }
 
 // endregion
