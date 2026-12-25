@@ -85,7 +85,8 @@ func (s *Service) manageRFID(ctx context.Context, sc scope) {
 	}
 	card := strings.TrimSpace(sc.str(fieldCardID))
 	if card == "" {
-		s.log.Error("Analysis: manage_rfid without card", "pool_code", poolCode)
+		// A form sent with the card empty: its user gets the toast, so it isn't an error of the service
+		s.log.Warn("Analysis: manage_rfid without card", "pool_code", poolCode)
 		s.bucket.Feedback(poolCode, feedbackRFID, false)
 		return
 	}
@@ -164,7 +165,8 @@ func (s *Service) changeRateList(ctx context.Context, sc scope) {
 	for i, f := range []field{fieldRateOffPeak, fieldRateFlat, fieldRatePeak, fieldRateVAT} {
 		value, err := tagoio.ValueFloat(sc.value(f))
 		if err != nil {
-			s.log.Error("Analysis: invalid rate", "pool_code", poolCode, "position", f.position, "error", err)
+			// A form sent with a rate empty or mistyped: its user gets the toast, so it isn't an error of the service
+			s.log.Warn("Analysis: invalid rate", "pool_code", poolCode, "position", f.position, "error", err)
 			s.bucket.Feedback(poolCode, feedbackRate, false)
 			return
 		}
