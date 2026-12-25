@@ -555,6 +555,155 @@ export interface PayterTerminalInput {
 }
 
 //////////
+// source: reports.go
+
+/**
+ * SummaryPage is the view model of the summary page. Its figures come from GET /api/admin/reports/summary.
+ */
+export interface SummaryPage {
+  configured: boolean; // CSMS_URLS is set
+  today: string; // Europe/Madrid, "2006-01-02"
+  pool_code: number /* int */; // 0: every installation
+}
+/**
+ * ReportTotals adds up charges and payments.
+ */
+export interface ReportTotals {
+  charges: number /* int */;
+  attempts: number /* int */; // Ended without energy: not charges
+  energy: number /* int64 */;
+  value: number /* int64 */; // At the installations' rates, whoever pays, also the free ones: not an income
+  collected: number /* int64 */; // Captured by card
+}
+/**
+ * SummaryResult is the answer of GET /api/admin/reports/summary?from=2006-01-02&to=2006-01-02[&pool_code=221006].
+ */
+export interface SummaryResult {
+  read_at: string; // RFC 3339: when the data was read from the CSMS
+  stale: boolean; // It couldn't be read again since
+  name: string; // Of the installation asked; "" for all of them
+  totals: ReportTotals;
+  previous: ReportTotals | null; // Same period a year before; null: no data to compare
+  offline: number /* int */; // Stations with charges in the last year that don't answer now
+  monthly: boolean; // Steps are months, not days
+  steps: ReportStep[];
+  kinds: ReportKind[];
+  installations: ReportInstallation[]; // Used in the period; empty when one is asked
+  stations: ReportStation[]; // Every station of the installation asked; else empty
+  bands: ReportBands;
+  stop_motives: ReportStopMotive[];
+  silent: SilentInstallation[]; // Now, not in the period; empty when an installation is asked
+  review: ReviewCharge[]; // The latest first, at most 200 of ReviewCount
+  review_count: number /* int */;
+  pools: PoolOption[]; // Every installation, with its name as cpo_name
+}
+/**
+ * ReportStep is a day or a month.
+ */
+export interface ReportStep {
+  start: string; // "2006-01-02"
+  totals: ReportTotals;
+}
+/**
+ * ChargeKind is how a charge was started.
+ */
+export const ChargeKindFree = "free"; // Installation in free mode now
+export const ChargeKindCard = "card"; // RFID card of the installation
+export const ChargeKindPayment = "payment"; // Paid by card: QR page or payment terminal
+export const ChargeKindOther = "other";
+export type ChargeKind = typeof ChargeKindFree | typeof ChargeKindCard | typeof ChargeKindPayment | typeof ChargeKindOther;
+/**
+ * ReportKind are the charges of a kind.
+ */
+export interface ReportKind {
+  kind: ChargeKind;
+  totals: ReportTotals; // Without collected
+}
+/**
+ * ReportInstallation is an installation in the table of the summary.
+ */
+export interface ReportInstallation {
+  pool_code: number /* int */;
+  name: string;
+  totals: ReportTotals;
+  last_charge: string | null; // RFC 3339, of any time
+  stations: number /* int */; // In use: connected now, or with charges in the last year
+  connected: number /* int */; // Now
+}
+/**
+ * StationConnection says whether a station answers now.
+ */
+export const StationConnectionOnline = "online";
+export const StationConnectionOffline = "offline";
+export const StationConnectionUnknown = "unknown"; // It hasn't connected since this service records the stations
+export const StationConnectionNever = "never"; // It never connected to the CSMS
+export type StationConnection = typeof StationConnectionOnline | typeof StationConnectionOffline | typeof StationConnectionUnknown | typeof StationConnectionNever;
+/**
+ * ReportStation is a station of the installation asked.
+ */
+export interface ReportStation {
+  station_name: string;
+  model: string;
+  connection: StationConnection;
+  totals: ReportTotals;
+  last_charge: string | null;
+}
+/**
+ * ReportBands is the energy by tariff band.
+ */
+export interface ReportBands {
+  off_peak: number /* int64 */;
+  flat: number /* int64 */;
+  peak: number /* int64 */;
+  unknown: number /* int64 */; // Charges stored before the CSMS kept their bands
+}
+/**
+ * ReportStopMotive counts the charges that ended for a reason: CAR, COST, CSMS, DISCONNECT, EVSE, RESERVED, USER, or ""
+ * when the station ended them or it isn't known.
+ */
+export interface ReportStopMotive {
+  motive: string;
+  charges: number /* int */;
+}
+/**
+ * SilentInstallation is an installation without charges for 30 days that was used before.
+ */
+export interface SilentInstallation {
+  pool_code: number /* int */;
+  name: string;
+  last_charge: string; // RFC 3339
+  totals: ReportTotals; // Of the year before its last charge
+  stations: number /* int */;
+  connected: number /* int */;
+}
+/**
+ * ChargeIssue is why a charge is to be reviewed.
+ */
+export const ChargeIssueEnergyHigh = "energy_high"; // Over 100 kWh: doesn't count
+export const ChargeIssueEnergyNegative = "energy_negative"; // Doesn't count
+export const ChargeIssueUnfinished = "unfinished"; // Never ended in the CSMS: doesn't count
+export const ChargeIssueCostHigh = "cost_high"; // Counts, without its value
+export const ChargeIssueCostLow = "cost_low"; // Counts, with a value that is too low
+export const ChargeIssueNotCollected = "not_collected"; // With a payment that was never captured: counts
+export const ChargeIssueCollectedShort = "collected_short"; // Captured for less than its value: counts
+export type ChargeIssue = typeof ChargeIssueEnergyHigh | typeof ChargeIssueEnergyNegative | typeof ChargeIssueUnfinished | typeof ChargeIssueCostHigh | typeof ChargeIssueCostLow | typeof ChargeIssueNotCollected | typeof ChargeIssueCollectedShort;
+/**
+ * ReviewCharge is a charge with an issue.
+ */
+export interface ReviewCharge {
+  transaction_id: number /* int64 */;
+  pool_code: number /* int */;
+  name: string;
+  station_name: string;
+  connector_id: number /* int */;
+  start: string; // RFC 3339
+  energy: number /* int64 */;
+  value: number /* int64 */;
+  collected: number /* int64 */;
+  issues: ChargeIssue[];
+}
+
+//////////
 // source: session.go
 
 /**

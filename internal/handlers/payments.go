@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -75,7 +76,7 @@ func (a *App) PaymentsAPI(w http.ResponseWriter, r *http.Request) {
 
 // paymentsQuery reads the range of days and the pool of the payments asked.
 func (a *App) paymentsQuery(w http.ResponseWriter, values url.Values) (csms.PaymentsQuery, bool) {
-	days, ok := a.dayRange(w, values)
+	days, ok := a.dayRange(w, values, maxRangeDays)
 	return csms.PaymentsQuery{Since: days.Since, Until: days.Until, PoolCode: days.PoolCode, Limit: paymentsLimit}, ok
 }
 
@@ -85,8 +86,8 @@ type dayRange struct {
 	PoolCode     int
 }
 
-// dayRange reads from, to (Europe/Madrid days, both included) and the optional pool_code.
-func (a *App) dayRange(w http.ResponseWriter, values url.Values) (dayRange, bool) {
+// dayRange reads from, to (Europe/Madrid days, both included, at most maxDays) and the optional pool_code.
+func (a *App) dayRange(w http.ResponseWriter, values url.Values, maxDays int) (dayRange, bool) {
 	location := a.location()
 	from, errFrom := time.ParseInLocation(dateLayout, values.Get("from"), location)
 	to, errTo := time.ParseInLocation(dateLayout, values.Get("to"), location)
@@ -95,8 +96,8 @@ func (a *App) dayRange(w http.ResponseWriter, values url.Values) (dayRange, bool
 		return dayRange{}, false
 	}
 	until := to.AddDate(0, 0, 1) // Midnight after the last day, whatever the DST change
-	if !from.Before(until) || until.Sub(from) > maxRangeDays*24*time.Hour+time.Hour {
-		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, "from must not be after to, nor a year before it")
+	if !from.Before(until) || until.Sub(from) > time.Duration(maxDays)*24*time.Hour+time.Hour {
+		writeAPIError(w, http.StatusBadRequest, dto.ErrorCodeInvalidRequest, fmt.Sprintf("from must not be after to, nor over %d days before it", maxDays))
 		return dayRange{}, false
 	}
 

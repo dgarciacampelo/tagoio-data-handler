@@ -21,6 +21,7 @@ import (
 	"github.com/dgarciacampelo/tagoio-handler/internal/poolactions"
 	"github.com/dgarciacampelo/tagoio-handler/internal/pools"
 	"github.com/dgarciacampelo/tagoio-handler/internal/provisioning"
+	"github.com/dgarciacampelo/tagoio-handler/internal/reports"
 	"github.com/dgarciacampelo/tagoio-handler/internal/store"
 	"github.com/dgarciacampelo/tagoio-handler/internal/webui"
 )
@@ -37,8 +38,9 @@ type Deps struct {
 	Bucket       *bucket.Service
 	Provisioning *provisioning.Service
 	Maintenance  *maintenance.Service
-	CSMS         *csms.Client // Payment history; never nil in production, may be unconfigured
-	Presence     Presence     // Checks the stations' connection with the CSMS; nil without CSMS_URLS
+	CSMS         *csms.Client    // Payment history; never nil in production, may be unconfigured
+	Presence     Presence        // Checks the stations' connection with the CSMS; nil without CSMS_URLS
+	Reports      *reports.Loader // What the summary is made from; nil without CSMS_URLS
 	Inspect      *inspect.Service
 	UI           *webui.Renderer
 

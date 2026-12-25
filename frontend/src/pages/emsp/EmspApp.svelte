@@ -59,6 +59,13 @@ of a station that has not reported yet), the link to the station's public page, 
 	<main class="max-w-[1440px] mx-auto p-4 md:p-8 space-y-lg w-full">
 		<div class="flex flex-wrap justify-end gap-3 mb-4">
 			<a
+				href="/emsp-dashboard/summary"
+				class="bg-primary hover:bg-on-primary-fixed-variant text-on-primary font-label-caps text-label-caps py-1.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+			>
+				<Icon name="tableChart" size={18} />
+				{m.emsp_summary()}
+			</a>
+			<a
 				href="/emsp-dashboard/stations"
 				class="border border-outline hover:bg-surface-container-low text-primary font-label-caps text-label-caps py-1.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
 			>

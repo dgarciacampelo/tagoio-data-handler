@@ -107,7 +107,7 @@ func (a *App) stationsView(now, recordedSince time.Time, open []store.Outage) dt
 
 // OutagesAPI lists the outages from one day to another, both included, by station (GET /api/admin/outages).
 func (a *App) OutagesAPI(w http.ResponseWriter, r *http.Request) {
-	days, ok := a.dayRange(w, r.URL.Query())
+	days, ok := a.dayRange(w, r.URL.Query(), maxRangeDays)
 	if !ok {
 		return
 	}
