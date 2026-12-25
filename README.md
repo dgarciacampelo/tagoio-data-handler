@@ -10,9 +10,9 @@ Go with Svelte 5 pages.
 - **CSMS → TagoIO.** The CSMS reports connector statuses and charging sessions; the service keeps the live state,
   stores the session history (for the audits), and writes the pool dashboards in each pool's TagoIO bucket.
 - **Pages.** The public station page drivers open from the QR code of a station (status, payment link form, rates,
-  instructions, terms), and the admin pages: eMSP dashboard with the QR posters, the stations that don't answer with
-  the history of outages, the session audits with their XLSX export, and the Payter terminals (sent to the Payter CSMS
-  as `manage_payter_terminal` events).
+  instructions, terms), and the admin pages: eMSP dashboard with the QR posters, the summary of charges, energy and money
+  of all the installations or of one, the stations that don't answer with the history of outages, the session audits
+  with their XLSX export, and the Payter terminals (sent to the Payter CSMS as `manage_payter_terminal` events).
 - **Housekeeping.** Keeps the TagoIO buckets below their record limit, purges old telemetry and backs the database
   up, for another server to collect. A daily job whose time a restart skipped runs once at startup, up to 10 minutes
   late.
@@ -37,6 +37,7 @@ internal/
   maintenance, scheduler Bucket data checks, telemetry purge, backups; daily jobs in Europe/Madrid
   store                  SQLite (pure Go driver) with versioned migrations
   export                 Session audit workbook (XLSX)
+  reports                Figures of the summary: reads the sessions and payments of the CSMS and decides what counts
   series                 Power and energy series of a session, for the chart of its email
   handlers               HTTP handlers (machine API, station page, admin pages and APIs)
   dto                    JSON contract of the pages -> frontend/src/lib/contract.gen.ts (tygo)
@@ -72,6 +73,23 @@ not one that was connected when the CSMS restarted and never came back. None is 
 restarted less than 5 minutes ago, or when more CSMS than those in `CSMS_URLS` are on the event stream. So `CSMS_URLS`
 must list every CSMS. A connected station that shows as offline is put online, with its connectors unavailable until
 they report.
+
+The summary (`/emsp-dashboard/summary[/{pool_code}]`, API `GET /api/admin/reports/summary?from=&to=[&pool_code=]`) reads
+`GET /api/sessions`, `GET /api/installations` and `GET /api/payments` from the first CSMS that answers, at most every 10
+minutes and only when someone asks. When none answers it shows the last data, marked as old, or an error after a restart.
+What counts is decided in `internal/reports`:
+
+- A charge is a finished session with energy, up to 100 kWh. One with more (a wrong meter reading), with negative energy
+  or never finished isn't a charge, and adds no energy or value; an attempt without energy is counted apart.
+- The money collected is what was captured by card, VAT included, on the day its charge started. The value is what every
+  charge costs at the installation's rates, also the free ones and those of RFID cards: it isn't an income.
+- A charge is dated when the CSMS stored it. A period that hasn't ended is compared with the same part of the year before,
+  and with nothing when there was no data yet. Whether an installation is free is only known for today.
+- A charge is paid by card when money was captured. A payment that failed is only taken into account when the session has
+  no RFID card of the installation: the CSMS links the payment its connector held to whatever session comes next.
+- A station is in use when it is connected or had a charge in the last year. The CSMS also keeps the ones that were
+  removed or never installed. An installation "stopped" when its last charge was from 30 days to a year ago.
+- The rows that don't count, or don't match their cost or their payment, are listed under "Datos por revisar".
 
 The stations page (`/emsp-dashboard/stations`, API `GET /api/admin/outages?from=&to=[&pool_code=]`, Europe/Madrid days)
 shows the outages: disconnections and connector faults, recorded in `station_outage` since the first start with
