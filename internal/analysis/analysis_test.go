@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -322,6 +323,44 @@ func TestChangeRateListInvalidRateReportsError(t *testing.T) {
 	}
 	if !reflect.DeepEqual(h.bucket.feedback, []string{"validation_rate=ERROR"}) {
 		t.Errorf("feedback = %v", h.bucket.feedback)
+	}
+}
+
+// The monitoring sends an email for every ERROR line, so a badly filled form must not write one.
+func TestBadlyFilledFormIsLoggedAsWarning(t *testing.T) {
+	tests := map[string]struct {
+		analysis config.Analysis
+		records  []tagoio.DataRecord
+		feedback string
+	}{
+		"rates without the VAT": {
+			analysis: config.AnalysisChangeRateList,
+			records:  []tagoio.DataRecord{rec("valle", "0.8"), rec("llano", "0.8"), rec("punta", "0.8"), rec("iva", nil), rec("retencion", "40")},
+			feedback: "validation_rate=ERROR",
+		},
+		"RFID form without the card": {
+			analysis: config.AnalysisManageRFID,
+			records:  []tagoio.DataRecord{rec("a", nil), rec("b", "alias"), rec("c", nil), rec("d", "ST1"), rec("e", "create")},
+			feedback: "validation_rfid=ERROR",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness()
+			var logs bytes.Buffer
+			h.service.log = slog.New(slog.NewTextHandler(&logs, nil))
+			h.trigger(t, tt.analysis, tt.records)
+
+			if len(h.publisher.events) != 0 || len(h.bucket.calls) != 0 {
+				t.Errorf("a badly filled form must change nothing: events %+v, calls %+v", h.publisher.events, h.bucket.calls)
+			}
+			if !reflect.DeepEqual(h.bucket.feedback, []string{tt.feedback}) {
+				t.Errorf("feedback = %v; want %s", h.bucket.feedback, tt.feedback)
+			}
+			if out := logs.String(); !strings.Contains(out, "level=WARN") || strings.Contains(out, "level=ERROR") {
+				t.Errorf("want a WARN line and no ERROR line, got:\n%s", out)
+			}
+		})
 	}
 }
 
